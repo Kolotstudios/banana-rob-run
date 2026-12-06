@@ -1,5 +1,5 @@
-// Kid fun layer: sticker album (saved on the device), confetti, Rob's little voice lines, jingles.
-import { T, lang } from './lang.js';
+﻿// Kid fun layer: sticker album (saved on the device), confetti, jingles and sound effects.
+import { T } from './lang.js';
 
 const $ = (id) => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
@@ -122,18 +122,3 @@ export function engine(on, speed = 20) {
   if (on) { const hz = 45 + speed * 2.2; eng.o1.frequency.setTargetAtTime(hz, a.currentTime, 0.15); eng.o2.frequency.setTargetAtTime(hz * 1.51, a.currentTime, 0.15); }
   else { const e = eng; eng = null; e.g.gain.setTargetAtTime(0.0001, a.currentTime, 0.12); setTimeout(() => { try { e.o1.stop(); e.o2.stop(); } catch (x) {} }, 600); }
 }
-
-// Rob's voice: short cheerful lines via the device's speech voice in the chosen language (skipped when it has none)
-const VOICE_LANG = { he: 'he', en: 'en', ar: 'ar', ru: 'ru', es: 'es', fr: 'fr' };
-let lastSay = 0;
-export function say(key, force = false) {
-  const ss = window.speechSynthesis; if (!ss) return;
-  const now = performance.now(); if (!force && now - lastSay < 2500) return;
-  const want = VOICE_LANG[lang] || 'en';
-  const v = ss.getVoices().find((x) => x.lang.toLowerCase().startsWith(want) || (want === 'he' && x.lang.toLowerCase().startsWith('iw')));
-  if (!v) return;
-  lastSay = now;
-  const u = new SpeechSynthesisUtterance(T(key)); u.voice = v; u.lang = v.lang; u.pitch = 1.6; u.rate = 1.15; u.volume = 0.9;
-  ss.cancel(); ss.speak(u);
-}
-if (window.speechSynthesis) speechSynthesis.getVoices();   // starts loading the voice list

@@ -7,7 +7,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { LANGS, T, lang, setLang } from './lang.js';
-import { unlock, addStat, buildAlbum, confetti, jingle, whoosh, engine, say } from './fun.js';
+import { unlock, addStat, buildAlbum, confetti, jingle, whoosh, engine } from './fun.js';
 
 // ------------------------------------------------------------------ config
 const LANE_W = 2.2, LANES = [-LANE_W, 0, LANE_W];
@@ -561,7 +561,6 @@ function givePower(kind) {
   active[kind] = POWER[kind].t;
   toast(T({ speed: 'pSpeed', magnet: 'pMagnet', gold: 'pGold' }[kind]));
   whoosh(); jingle([660, 880, 1320], 0.07);
-  if (kind === 'speed') say('v_wow'); else say('v_yes');
   addStat('powers', kind);
   if (first) drawPowers();
 }
@@ -779,7 +778,7 @@ function escapeBridge() {
   play('Backflip', { once: true, fade: 0.06, dur: 1.05 });
   $('count').className = ''; toast(T('bridgeEscaped')); addBonus(200); siren(0.6);
   cops.forEach((c) => { c.userData.mode = 'fallen'; copPlay(c, 'Fall', true); });
-  confetti(140); say('v_wow', true); unlock('bridge');
+  confetti(140); unlock('bridge');
 }
 
 // --- motorbike: get on, ride (faster, crash = just fall off), pick up the dancer, get off
@@ -788,7 +787,7 @@ function mount() {
   riding = true; rideT = BIKE_RIDE; sliding = 0;
   rideG.visible = true; rideG.add(rob); rob.position.set(0, SEAT.y - robSk.hipY + 0.1, SEAT.z); rob.rotation.set(0, 0, 0);
   robMixer.stopAllAction(); robAction = null; applyPose(robSk, POSE_RIDE);
-  toast(T('bikeGet')); say('v_bike', true); jingle([392, 523, 659, 784], 0.07, 'square', 0.06); confetti(70);
+  toast(T('bikeGet')); jingle([392, 523, 659, 784], 0.07, 'square', 0.06); confetti(70);
   unlock('bike'); addBonus(100);
   nextDancerT = runT + 3.5;
 }
@@ -833,7 +832,6 @@ function start() {
   play('Run', { fade: 0.25 });
   cops.forEach((c) => copPlay(c, 'Run'));
   toast(T('t_' + trackId));
-  setTimeout(() => say('v_go', true), 300);
   addStat('worlds', trackId);
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // unlock sound inside the click
   connectMusic(); musicDuck = 1; applyMusic();
@@ -959,7 +957,7 @@ function update(dt) {
       if (riding && lane === dancerLane && passed(dancerZ, 1.4)) {
         dancerState = 'ride'; dancer.userData.glow.visible = false;
         rideG.add(dancer); dancer.position.set(0, SEAT.y - dancerSk.hipY + 0.14, SEAT.z + 0.42); dancer.rotation.set(0, Math.PI, 0);
-        toast(T('dancerUp')); addBonus(500); confetti(150); say('v_wow', true); jingle([784, 988, 1175, 1568], 0.08); unlock('dancer');
+        toast(T('dancerUp')); addBonus(500); confetti(150); jingle([784, 988, 1175, 1568], 0.08); unlock('dancer');
       } else if (dancerZ - robZ > 2) { dancerState = 'bye'; dancer.userData.glow.visible = false; }
     }
     if (dancerState === 'ride') applyPose(dancerSk, { ...POSE_PASSENGER, RightForeArm: [0, 0, -0.6 + Math.sin(t * 9) * 0.55] });
