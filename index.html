@@ -74,8 +74,13 @@
     .btn { font-size:30px; padding:12px 50px; }
     .hint { font-size:14px; }
   }
-  #mute { position:fixed; bottom:16px; left:16px; width:52px; height:52px; border-radius:50%; border:3px solid var(--yellow);
-          background:rgba(40,20,0,.5); color:#fff; font-size:24px; cursor:pointer; pointer-events:auto; z-index:5; }
+  #audio { position:fixed; bottom:16px; left:16px; z-index:5; display:flex; align-items:center; gap:8px; direction:ltr;
+           padding:3px 14px 3px 3px; border-radius:40px; background:rgba(40,20,0,.5); border:3px solid var(--yellow); pointer-events:auto; }
+  #mute { width:46px; height:46px; border-radius:50%; border:none; background:transparent; color:#fff; font-size:24px; cursor:pointer; padding:0; }
+  #vol { -webkit-appearance:none; appearance:none; width:110px; height:8px; border-radius:6px; background:rgba(255,255,255,.35); outline:none; cursor:pointer; }
+  #vol::-webkit-slider-thumb { -webkit-appearance:none; width:24px; height:24px; border-radius:50%; background:var(--yellow); border:3px solid #8a4300; }
+  #vol::-moz-range-thumb { width:20px; height:20px; border-radius:50%; background:var(--yellow); border:3px solid #8a4300; }
+  @media (max-height:520px) { #audio { bottom:8px; left:8px; } #vol { width:80px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -110,7 +115,7 @@
 <div id="loadingTrack" class="hidden" data-i18n="loadingTrack">🍌 טוען עולם…</div>
 
 <label id="langBox" class="hidden">🌐 <select id="lang" aria-label="Language"></select></label>
-<button id="mute" class="hidden" data-i18n-title="music" title="מוזיקה">🔊</button>
+<div id="audio" class="hidden"><button id="mute" data-i18n-title="music" title="מוזיקה">🔊</button><input id="vol" type="range" min="0" max="100" step="5" value="50" data-i18n-title="music" title="מוזיקה"></div>
 <audio id="song" src="assets/banana_song.mp3" loop preload="none"></audio>
 <script type="module" src="main.js"></script>
 </body>

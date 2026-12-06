@@ -486,7 +486,19 @@ function clearItems() {
 let state = 'loading', speed = START_SPEED, dist = 0, nb = 0, bonus = 0;
 let lane = 1, x = 0, y = 0, vy = 0, sliding = 0, inAir = false, flipped = false, overT = 0;
 const bestKey = () => 'brr_best_' + trackId;
-const song = $('song'); song.volume = 0.8;
+// music: starts at 50 %, slider + mute button; goes through a Web Audio gain (iPhones ignore audio.volume)
+const song = $('song');
+const savedVol = (() => { try { return localStorage.getItem('brr_vol'); } catch (e) { return null; } })();
+let musicVol = savedVol === null ? 0.5 : +savedVol / 100, musicDuck = 1, muted = false, musicGain = null;
+function applyMusic() {
+  const v = muted ? 0 : musicVol * musicDuck;
+  if (musicGain) { musicGain.gain.value = v; song.volume = 1; } else song.volume = v;
+  $('mute').textContent = muted || musicVol === 0 ? '🔇' : '🔊';
+}
+function connectMusic() {
+  if (musicGain || !actx) return;
+  try { const src = actx.createMediaElementSource(song); musicGain = actx.createGain(); src.connect(musicGain).connect(actx.destination); } catch (e) {}
+}
 
 function setLane(d) { if (state !== 'run') return; lane = Math.max(0, Math.min(2, lane + d)); }
 function jump() {
@@ -528,7 +540,12 @@ $('lang').onchange = (e) => {
   else if (state === 'over') $('overStats').innerHTML = T('stats', { nb, score: Math.floor(dist) + nb * 10 + bonus, track: T('t_' + trackId), best: store.get(bestKey()) });
 };
 $('lang').addEventListener('keydown', (e) => e.stopPropagation());   // arrow keys pick a language, not a lane
-$('mute').onclick = () => { song.muted = !song.muted; $('mute').textContent = song.muted ? '🔇' : '🔊'; };
+$('mute').onclick = () => { muted = !muted; applyMusic(); };
+$('vol').value = Math.round(musicVol * 100);
+$('vol').oninput = (e) => { musicVol = e.target.value / 100; muted = false; store.set('brr_vol', e.target.value); applyMusic(); };
+// touching the music controls must not jump / change lane
+for (const ev of ['touchstart', 'touchend', 'keydown']) $('audio').addEventListener(ev, (e) => e.stopPropagation());
+applyMusic();
 
 // track picker
 function buildPicker() {
@@ -611,13 +628,14 @@ function siren(len = 1.4) {
 }
 function start() {
   resetRun(); state = 'run';
-  $('start').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.remove('hidden'); $('mute').classList.remove('hidden');
+  $('start').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.remove('hidden'); $('audio').classList.remove('hidden');
   $('langBox').classList.add('hidden');
   play('Run', { fade: 0.25 });
   cops.forEach((c) => copPlay(c, 'Run'));
   toast(T('t_' + trackId));
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // unlock sound inside the click
-  song.volume = 0.8; song.currentTime = 0; song.play().catch(() => {});
+  connectMusic(); musicDuck = 1; applyMusic();
+  song.currentTime = 0; song.play().catch(() => {});
 }
 function showMenu() {
   state = 'start'; resetRun(); play('Wave', { fade: 0.2 });
@@ -634,7 +652,7 @@ function gameOver() {
   $('langBox').classList.remove('hidden');
   setTimeout(() => { if (state === 'over') $('over').classList.remove('hidden'); }, 1400);
   play('Wave', { fade: 0.2 });
-  song.volume = 0.45;
+  musicDuck = 0.55; applyMusic();   // quieter on the game-over screen
 }
 
 // ------------------------------------------------------------------ main loop
