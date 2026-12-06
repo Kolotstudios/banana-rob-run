@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { LANGS, T, lang, setLang } from './lang.js';
 
 // ------------------------------------------------------------------ config
 const LANE_W = 2.2, LANES = [-LANE_W, 0, LANE_W];
@@ -356,7 +357,7 @@ function applyTrack(id) {
   buildDecor(track);
   clearItems();
   segments.forEach((g, k) => placeSegment(g, k - 2));
-  $('trackName').textContent = track.name;
+  $('trackName').textContent = T('t_' + trackId);
 }
 
 // ------------------------------------------------------------------ characters
@@ -492,7 +493,7 @@ function jump() {
   if (state === 'dance') { if (danceT >= DANCE_T) escapeBridge(); return; }
   if (state !== 'run') return;
   if (!inAir) { vy = JUMP_V; inAir = true; flipped = false; sliding = 0; play('Jump', { once: true, dur: 0.75 }); }
-  else if (!flipped) { flipped = true; vy = Math.max(vy, JUMP_V * 0.75); play('Backflip', { once: true, fade: 0.08, dur: 0.95 }); toast('סלטה! +50'); bonus += 50; }
+  else if (!flipped) { flipped = true; vy = Math.max(vy, JUMP_V * 0.75); play('Backflip', { once: true, fade: 0.08, dur: 0.95 }); toast(T('flip')); bonus += 50; }
 }
 function slide() {
   if (state !== 'run') return;
@@ -517,6 +518,16 @@ addEventListener('touchend', (e) => {
 });
 $('play').onclick = start; $('again').onclick = start;
 $('menu').onclick = () => showMenu();
+// language switcher (top corner on the menu / game-over screens)
+for (const [code, label] of LANGS) $('lang').add(new Option(label, code));
+$('lang').value = lang; setLang(lang);
+$('lang').onchange = (e) => {
+  setLang(e.target.value);
+  if (track) $('trackName').textContent = T('t_' + trackId);
+  if (state === 'start') refreshPicker();
+  else if (state === 'over') $('overStats').innerHTML = T('stats', { nb, score: Math.floor(dist) + nb * 10 + bonus, track: T('t_' + trackId), best: store.get(bestKey()) });
+};
+$('lang').addEventListener('keydown', (e) => e.stopPropagation());   // arrow keys pick a language, not a lane
 $('mute').onclick = () => { song.muted = !song.muted; $('mute').textContent = song.muted ? '🔇' : '🔊'; };
 
 // track picker
@@ -525,14 +536,14 @@ function buildPicker() {
   for (const id of TRACK_ORDER) {
     const t = TRACKS[id], b = document.createElement('button');
     b.className = 'track'; b.dataset.id = id;
-    b.innerHTML = `<img src="assets/thumb_${id}.jpg" alt=""><span>${t.name}</span><small id="best_${id}"></small>`;
+    b.innerHTML = `<img src="assets/thumb_${id}.jpg" alt=""><span data-i18n="t_${id}">${T('t_' + id)}</span><small id="best_${id}"></small>`;
     b.onclick = () => selectTrack(id);
     box.appendChild(b);
   }
 }
 function refreshPicker() {
   document.querySelectorAll('.track').forEach((b) => b.classList.toggle('on', b.dataset.id === trackId));
-  for (const id of TRACK_ORDER) { const v = store.get('brr_best_' + id); $('best_' + id).textContent = v ? `שיא ${v}` : ''; }
+  for (const id of TRACK_ORDER) { const v = store.get('brr_best_' + id); $('best_' + id).textContent = v ? T('best', { v }) : ''; }
 }
 async function selectTrack(id) {
   if (id === trackId && decor) return;
@@ -571,7 +582,7 @@ function showCount(text, go = false) {
 function startDance() {
   state = 'dance'; danceT = 0; lastCount = 0; savedSpeed = speed; lane = 1; sliding = 0;
   play('Dance', { fade: 0.3 });
-  toast('🕺 הפסקת ריקוד!');
+  toast(T('dance'));
   const robZ = -dist;
   cops.forEach((c, i) => {
     const u = c.userData; u.mode = 'dance'; u.tgt = RING[i];
@@ -582,7 +593,7 @@ function escapeBridge() {
   state = 'run'; speed = savedSpeed; bridgeDone = true;
   vy = JUMP_V * 1.25; inAir = true; flipped = true;
   play('Backflip', { once: true, fade: 0.06, dur: 1.05 });
-  $('count').className = ''; toast('ברחת! +200'); bonus += 200; siren(0.6);
+  $('count').className = ''; toast(T('bridgeEscaped')); bonus += 200; siren(0.6);
   cops.forEach((c) => { c.userData.mode = 'fallen'; copPlay(c, 'Fall', true); });
 }
 
@@ -601,15 +612,17 @@ function siren(len = 1.4) {
 function start() {
   resetRun(); state = 'run';
   $('start').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.remove('hidden'); $('mute').classList.remove('hidden');
+  $('langBox').classList.add('hidden');
   play('Run', { fade: 0.25 });
   cops.forEach((c) => copPlay(c, 'Run'));
-  toast(track.name);
+  toast(T('t_' + trackId));
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // unlock sound inside the click
   song.volume = 0.8; song.currentTime = 0; song.play().catch(() => {});
 }
 function showMenu() {
   state = 'start'; resetRun(); play('Wave', { fade: 0.2 });
   $('over').classList.add('hidden'); $('hud').classList.add('hidden'); $('start').classList.remove('hidden');
+  $('langBox').classList.remove('hidden');
   refreshPicker();
 }
 function gameOver() {
@@ -617,7 +630,8 @@ function gameOver() {
   const score = Math.floor(dist) + nb * 10 + bonus;
   const best = Math.max(score, store.get(bestKey()));
   store.set(bestKey(), best);
-  $('overStats').innerHTML = `🍌 ${nb} בננות &nbsp;·&nbsp; ${score} נקודות<br>שיא ב${track.name}: ${best}`;
+  $('overStats').innerHTML = T('stats', { nb, score, track: T('t_' + trackId), best });
+  $('langBox').classList.remove('hidden');
   setTimeout(() => { if (state === 'over') $('over').classList.remove('hidden'); }, 1400);
   play('Wave', { fade: 0.2 });
   song.volume = 0.45;
@@ -635,7 +649,7 @@ function update(dt) {
     runT += dt;
     // keeps getting faster: quick at first, then slower, up to MAX_SPEED (~85 s)
     speed = Math.min(MAX_SPEED, speed + dt * (speed < 24 ? 0.38 : 0.22));
-    if (runT > nextFaster && speed < MAX_SPEED) { nextFaster += 20; toast('⚡ מהר יותר!'); }
+    if (runT > nextFaster && speed < MAX_SPEED) { nextFaster += 20; toast(T('faster')); }
     dist += speed * dt;
     x += (LANES[lane] - x) * Math.min(1, dt * 14);
     const gy = deckH(-dist);
@@ -649,16 +663,16 @@ function update(dt) {
     // cop chase moments (not near a bridge)
     if (chaseT > 0) {
       chaseT -= dt;
-      if (chaseT <= 0) { toast('ברחת מהשוטרים! +100'); bonus += 100; nextChase = runT + rnd(18, 30); }
-    } else if (runT > nextChase && Math.abs(-dist - bridgeAt()) > 140) { chaseT = 5; toast('🚨 השוטרים מתקרבים!'); siren(); }
+      if (chaseT <= 0) { toast(T('copsEscaped')); bonus += 100; nextChase = runT + rnd(18, 30); }
+    } else if (runT > nextChase && Math.abs(-dist - bridgeAt()) > 140) { chaseT = 5; toast(T('copsComing')); siren(); }
   } else if (state === 'dance') {
     danceT += dt;
     x += (0 - x) * Math.min(1, dt * 6);
     y = deckH(-dist);
     const n = Math.ceil(DANCE_T - danceT);   // 3, 2, 1 during the last three seconds
     if (danceT > DANCE_T - 3 && danceT < DANCE_T && n !== lastCount) { lastCount = n; showCount(String(n)); blip(); }
-    if (danceT >= DANCE_T && lastCount !== 0) { lastCount = 0; showCount('קפוץ!', true); siren(0.5); }
-    if (danceT > DANCE_T + JUMP_WINDOW) { toast('נתפסת! 🚔'); gameOver(); }
+    if (danceT >= DANCE_T && lastCount !== 0) { lastCount = 0; showCount(T('jumpNow'), true); siren(0.5); }
+    if (danceT > DANCE_T + JUMP_WINDOW) { toast(T('caught')); gameOver(); }
   }
   const robZ = -dist;
   rob.position.set(x, y, robZ);
@@ -821,4 +835,4 @@ loadMany([...BASE, ...trackAssets('city')], $('bar').firstChild).then(() => {
   $('loading').classList.add('hidden');
   loop();
   loadMany(trackAssets('underwater')).catch(() => {});
-}).catch((e) => { $('loading').firstChild.textContent = 'שגיאה בטעינה: ' + e; console.error(e); });
+}).catch((e) => { $('loading').firstChild.textContent = T('loadErr') + e; console.error(e); });

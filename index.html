@@ -52,12 +52,28 @@
   .track img { display:block; width:100%; aspect-ratio:16/10; object-fit:cover; }
   .track span { position:absolute; inset:auto 0 0 0; padding:6px 4px; font-size:min(3.4vw,20px); font-weight:900; color:#fff;
                 background:linear-gradient(transparent, rgba(0,0,0,.75)); text-shadow:0 2px 3px #000; }
-  .track small { position:absolute; top:6px; right:8px; font-size:13px; font-weight:800; color:var(--yellow); text-shadow:0 1px 3px #000; }
+  .track small { position:absolute; top:5px; right:6px; font-size:12px; font-weight:800; color:var(--yellow); text-shadow:0 1px 3px #000;
+                 background:rgba(0,0,0,.45); border-radius:10px; padding:1px 7px; z-index:1; }
+  .track small:empty { display:none; }
+  .track span { line-height:1.1; }
   .track.on { border-color:var(--yellow); transform:scale(1.07); box-shadow:0 0 0 4px rgba(255,210,31,.45), 0 10px 26px rgba(0,0,0,.5); }
   .btn small { display:block; font-size:16px; font-weight:800; opacity:.8; }
   .btn.small { font-size:22px; padding:10px 34px; background:linear-gradient(#fff,#ffe9a8); }
   #loadingTrack { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.45);
                   color:var(--yellow); font-size:40px; font-weight:900; z-index:8; }
+  #langBox { position:fixed; top:14px; left:14px; z-index:6; display:flex; align-items:center; gap:6px; padding:6px 8px 6px 12px;
+             border-radius:30px; border:3px solid var(--yellow); background:rgba(40,20,0,.55); color:#fff; font-size:22px;
+             pointer-events:auto; direction:ltr; }
+  #lang { font-family:inherit; font-size:17px; font-weight:800; color:#5a2a00; background:linear-gradient(#ffe766,#ffb800);
+          border:none; border-radius:20px; padding:6px 10px; cursor:pointer; }
+  @media (max-height:520px) {   /* phone held sideways: smaller cards + switcher so nothing overlaps */
+    #langBox { top:6px; left:6px; padding:2px 4px 2px 8px; font-size:16px; border-width:2px; }
+    #lang { font-size:13px; padding:3px 8px; }
+    .track { width:min(16vw,140px); }
+    .screen { gap:8px; padding-bottom:3vh; }
+    .btn { font-size:30px; padding:12px 50px; }
+    .hint { font-size:14px; }
+  }
   #mute { position:fixed; bottom:16px; left:16px; width:52px; height:52px; border-radius:50%; border:3px solid var(--yellow);
           background:rgba(40,20,0,.5); color:#fff; font-size:24px; cursor:pointer; pointer-events:auto; z-index:5; }
 </style>
@@ -68,32 +84,33 @@
 </script>
 </head>
 <body>
-<div id="loading"><div>🍌 טוען את עולם הבננות…</div><div id="bar"><div></div></div></div>
+<div id="loading"><div data-i18n="loading">🍌 טוען את עולם הבננות…</div><div id="bar"><div></div></div></div>
 
 <div id="hud" class="hidden">
   <div id="bananas" class="pill"><img id="bananaIcon" alt=""><span id="bcount">0</span></div>
-  <div id="score" class="pill"><div><small>נקודות</small><span id="scount">0</span></div></div>
+  <div id="score" class="pill"><div><small data-i18n="points">נקודות</small><span id="scount">0</span></div></div>
   <div id="toast"></div>
   <div id="count"></div>
 </div>
 
 <div id="start" class="screen hidden">
   <h1>BANANA <span>ROB</span> RUN</h1>
-  <div class="pick">בחר עולם:</div>
+  <div class="pick" data-i18n="pick">בחר עולם:</div>
   <div id="tracks"></div>
-  <button class="btn" id="play">שחק! <small id="trackName"></small></button>
-  <div class="hint">⬅️ ➡️ החלפת נתיב &nbsp;·&nbsp; ⬆️ / רווח קפיצה (פעמיים = סלטה!) &nbsp;·&nbsp; ⬇️ החלקה<br>בטלפון: החלקה עם האצבע</div>
+  <button class="btn" id="play"><span data-i18n="play">שחק!</span> <small id="trackName"></small></button>
+  <div class="hint" data-i18n="hint"></div>
 </div>
 
 <div id="over" class="screen hidden">
-  <div class="big">נתפסת! 🚔</div>
+  <div class="big" data-i18n="caught">נתפסת! 🚔</div>
   <div class="stats" id="overStats"></div>
-  <button class="btn" id="again">עוד פעם!</button>
-  <button class="btn small" id="menu">החלף עולם</button>
+  <button class="btn" id="again" data-i18n="again">עוד פעם!</button>
+  <button class="btn small" id="menu" data-i18n="menu">החלף עולם</button>
 </div>
-<div id="loadingTrack" class="hidden">🍌 טוען עולם…</div>
+<div id="loadingTrack" class="hidden" data-i18n="loadingTrack">🍌 טוען עולם…</div>
 
-<button id="mute" class="hidden" title="מוזיקה">🔊</button>
+<label id="langBox" class="hidden">🌐 <select id="lang" aria-label="Language"></select></label>
+<button id="mute" class="hidden" data-i18n-title="music" title="מוזיקה">🔊</button>
 <audio id="song" src="assets/banana_song.mp3" loop preload="none"></audio>
 <script type="module" src="main.js"></script>
 </body>
