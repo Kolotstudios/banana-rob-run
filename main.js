@@ -1,4 +1,4 @@
-// BANANA ROB RUN - endless 3-lane runner through 4 banana worlds (Three.js)
+﻿// BANANA ROB RUN - endless 3-lane runner through 4 banana worlds (Three.js)
 // Speed: decor + bananas are InstancedMeshes (one draw call per prop part), the road segment is
 // 3 merged meshes, adaptive pixel ratio keeps 60 fps on weak GPUs.
 import * as THREE from 'three';
@@ -7,16 +7,24 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { LANGS, T, lang, setLang } from './lang.js';
+import { unlock, addStat, buildAlbum, confetti, jingle, whoosh, engine, say } from './fun.js';
 
 // ------------------------------------------------------------------ config
 const LANE_W = 2.2, LANES = [-LANE_W, 0, LANE_W];
 const SEG = 50, NSEG = 8;
 const ROB_H = 1.3;
 const START_SPEED = 13, MAX_SPEED = 36;
+// a new speed level every 30 s of running
+const LEVEL_EVERY = 30, LEVEL_SPEEDS = [13, 17, 21, 25, 28.5, 32, 34.5, 36];
+// timeline (seconds of running): first dance bridge at ~1 min, the motorbike at ~1.5 min
+// (planned ~250 m ahead: the bridge is reached ~16 s after, the bike ~9 s after)
+const BRIDGE_AFTER = 44, BRIDGE_GAP = 75;
+const BIKE_AFTER = 82, BIKE_GAP = 55, BIKE_RIDE = 30, BIKE_BOOST = 5;
+// power-ups: seconds they last
+const POWER = { speed: { t: 5, c: '#38d7ff', icon: '🚀' }, magnet: { t: 10, c: '#ff4d4d', icon: '🧲' }, gold: { t: 10, c: '#ffd21f', icon: '✨' } };
 // banana bridge event: Rob stops on the bridge, dances 7 s while the cops surround him, then jumps over them on "GO"
 // model is stretched: wider deck (room for 3 lanes + cops), lower rails (Rob is small)
 const BRIDGE_LEN = 30, BRIDGE_WIDEN = 1.6, BRIDGE_FLAT = 0.7, BRIDGE_RISE = 0.113 * (30 / 1.902) * 0.7;
-const BRIDGE_FIRST = 420, BRIDGE_EVERY = 750;
 const DANCE_T = 7, JUMP_WINDOW = 2.0;
 const GRAV = -38, JUMP_V = 13.2;
 const $ = (id) => document.getElementById(id);
@@ -116,11 +124,19 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 const rim = new THREE.DirectionalLight('#fff1d6', 0.9);
 scene.add(rim, rim.target);
-window.__dbg = { renderer, scene, get: () => ({ state, dist, speed, runT, bridgeOn, bridgeZ, danceT }),
-  toBridge: () => { clearItems(); dist = nextBridge - 60; nextSpawn = -dist - 40; segments.forEach((g, k) => placeSegment(g, Math.floor(dist / SEG) + k - 2)); },
-  chase: () => { nextChase = 0; }, god: (v) => { window.__god = v; } };
+window.__dbg = { renderer, scene, get: () => ({ state, dist, speed, vel, level, runT, bridgeOn, bridgeZ, danceT, riding, rideT,
+    bikeLane: bikeItem?.lane, dancerState, dancerLane, lane, active: { ...active } }),
+  lane: (l) => { lane = l; }, pw: () => powerUps.map((p) => [p.kind, p.lane, p.z]), pose: (o) => { Object.assign(POSE_RIDE, o); }, cam: () => camera,
+  toBridge: () => { nextBridgeT = 0; },
+  chase: () => { nextChase = 0; }, god: (v) => { window.__god = v; },
+  bike: () => { nextBikeT = 0; nextBridgeT = Math.max(nextBridgeT, runT + 200); },
+  power: (k) => givePower(k), time: (s) => { runT = s; } };
 
+// ?capture : no realtime loop; scripts/ad capture drives the game frame by frame (see scripts/capture_server.py)
+const CAPTURE = new URLSearchParams(location.search).has('capture');
+let simT = 0, autopilot = false;
 addEventListener('resize', () => {
+  if (CAPTURE) return;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
@@ -203,7 +219,7 @@ const M = {
 // ------------------------------------------------------------------ asset loading
 const loader = new GLTFLoader();
 const ASSETS = {};
-const BASE = ['rob', 'cop', 'bridge'];
+const BASE = ['rob', 'cop', 'bridge', 'motorcycle', 'dancer'];
 function trackAssets(id) {
   const t = TRACKS[id], s = new Set();
   t.rows.forEach((r) => r.kinds.forEach((k) => s.add(k)));
@@ -402,6 +418,61 @@ function copPlay(c, name, once = false) {
   a.play(); c.userData.cur = a;
 }
 
+// --- hand-made poses on the (Meshy) skeleton: rest pose * small rotation per bone
+function skeletonOf(root) {
+  const b = {}; root.traverse((o) => { if (o.isBone) b[o.name] = { bone: o, rest: o.quaternion.clone() }; });
+  // hip height above the feet in the rest pose: a sitting character is lowered by this so the hips meet the seat
+  root.updateMatrixWorld(true);
+  const v = new THREE.Vector3(); b.Hips.bone.getWorldPosition(v); b.hipY = v.y - root.position.y;
+  Object.defineProperty(b, 'hipY', { enumerable: false });
+  return b;
+}
+const _pq = new THREE.Quaternion(), _pe = new THREE.Euler();
+function applyPose(sk, pose) {
+  for (const n in sk) {
+    const p = pose[n], s = sk[n];
+    if (p) s.bone.quaternion.copy(s.rest).multiply(_pq.setFromEuler(_pe.set(p[0], p[1], p[2])));
+    else s.bone.quaternion.copy(s.rest);
+  }
+}
+// sitting on the motorbike, hands on the handlebar (tuned by eye in the preview)
+const POSE_RIDE = {
+  LeftUpLeg: [-1.45, 0, -0.12], RightUpLeg: [-1.45, 0, 0.12], LeftLeg: [1.5, 0, 0], RightLeg: [1.5, 0, 0],
+  LeftFoot: [-0.3, 0, 0], RightFoot: [-0.3, 0, 0],
+  Spine01: [0.22, 0, 0], Spine: [0.1, 0, 0],
+  LeftArm: [0.9, 0, 0.55], RightArm: [0.9, 0, -0.55], LeftForeArm: [0.35, 0, 0.2], RightForeArm: [0.35, 0, -0.2],
+};
+const POSE_DUCK = { ...POSE_RIDE, Spine01: [0.7, 0, 0], Spine: [0.35, 0, 0], neck: [-0.5, 0, 0] };
+// the dancer behind Rob: sits, one arm waving (animated in update)
+const POSE_PASSENGER = {
+  LeftUpLeg: [-1.4, 0, -0.25], RightUpLeg: [-1.4, 0, 0.25], LeftLeg: [1.45, 0, 0], RightLeg: [1.45, 0, 0],
+  LeftArm: [0.6, 0, 0.5], RightArm: [0, 0, -2.2], RightForeArm: [0, 0, -0.6],
+};
+
+// --- Rob's banana motorbike (refs/motorcycle.png -> Meshy model): rideG = bike + rider + passenger
+const BIKE_LEN = 1.85, SEAT = { y: 0.42, z: 0.12 };
+let rideG, bikeItem = null, riding = false, rideT = 0, nextBikeT = BIKE_AFTER, robSk, invT = 0, flipRot = 0, bikeFall = null;
+function bikeModel() {
+  const m = normalised(ASSETS.motorcycle.scene, BIKE_LEN, 'long');
+  m.children[0].rotation.y = -Math.PI / 2;      // headlight (-X in the model) to the front (-Z)
+  return m;
+}
+function buildBike() {
+  robSk = skeletonOf(rob);
+  rideG = new THREE.Group(); rideG.add(bikeModel()); rideG.visible = false; scene.add(rideG);
+}
+// --- the hula dancer who waits by the road while Rob rides
+let dancer, dancerMixer, dancerSk, dancerState = 'none', dancerLane = 1, dancerZ = 0, nextDancerT = 0;
+function buildDancer() {
+  dancer = normalised(ASSETS.dancer.scene, 1.25, 'y', true);
+  dancer.children[0].rotation.y = 0;          // faces the camera / Rob coming towards her
+  dancerMixer = new THREE.AnimationMixer(dancer.children[0].children[0]);
+  dancerMixer.clipAction(ASSETS.dancer.animations[0]).play();
+  dancerSk = skeletonOf(dancer);
+  const glow = glowSprite('#ff5ea8'); glow.position.y = 0.6; glow.scale.setScalar(2.6); dancer.add(glow); dancer.userData.glow = glow;
+  dancer.visible = false; scene.add(dancer);
+}
+
 // ------------------------------------------------------------------ obstacles & pickups
 const items = [];   // obstacles {obj, z, lane, type, h}
 const bananaGeo = bananaGeometry();
@@ -438,8 +509,79 @@ function spawnBananas(lane, z0, n = 6, arc = false) {
     bananas.push({ z: z0 - k * 2.6, lane, y, got: false, t: 0, slot: freeSlots.pop() });
   }
 }
+// ------------------------------------------------------------------ power-ups (turbo banana, banana magnet, golden banana)
+function glowSprite(color) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gr.addColorStop(0, color); gr.addColorStop(0.35, color + '88'); gr.addColorStop(1, color + '00');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 }));
+  s.scale.setScalar(1.8); return s;
+}
+const PW_MAT = {
+  speed: new THREE.MeshStandardMaterial({ color: '#7fe9ff', emissive: '#19b8ff', emissiveIntensity: 0.9, roughness: 0.2, metalness: 0.3 }),
+  gold: new THREE.MeshStandardMaterial({ color: '#ffe066', emissive: '#ffb300', emissiveIntensity: 0.9, roughness: 0.12, metalness: 0.9 }),
+  red: new THREE.MeshStandardMaterial({ color: '#ff3b3b', emissive: '#a00000', emissiveIntensity: 0.4, roughness: 0.3 }),
+  steel: new THREE.MeshStandardMaterial({ color: '#e8eef5', roughness: 0.2, metalness: 0.9 }),
+};
+function powerMesh(kind) {
+  const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
+  if (kind === 'magnet') {          // classic red horseshoe magnet with steel tips (kids read it instantly)
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.13, 14, 28, Math.PI), PW_MAT.red); inner.add(arc);
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.3, 16), PW_MAT.red); leg.position.set(sx * 0.34, -0.15, 0); inner.add(leg);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.14, 16), PW_MAT.steel); tip.position.set(sx * 0.34, -0.37, 0); inner.add(tip);
+    }
+    inner.scale.setScalar(1.25);
+  } else {
+    const b = new THREE.Mesh(bananaGeo, PW_MAT[kind]); b.scale.setScalar(1.9); b.rotation.z = 1.25; inner.add(b);   // stands up: not like the normal bananas
+    if (kind === 'speed') {          // turbo: two speed rings around the banana
+      for (const k of [0, 1]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.55 + k * 0.1, 0.025, 8, 40), PW_MAT.speed); r.rotation.x = Math.PI / 2; r.position.y = -0.15 + k * 0.3; inner.add(r); }
+    } else {                         // golden: sparkles
+      for (let k = 0; k < 5; k++) {
+        const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), PW_MAT.gold); const a = k / 5 * Math.PI * 2;
+        s.position.set(Math.cos(a) * 0.6, Math.sin(a * 2) * 0.2, Math.sin(a) * 0.6); inner.add(s);
+      }
+    }
+  }
+  g.add(glowSprite(POWER[kind].c));
+  inner.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+const powerUps = [];   // {obj, z, lane, kind}
+let nextPowerT = 8;
+function spawnPower(lane, z) {
+  const r = Math.random(), kind = r < 0.38 ? 'speed' : r < 0.75 ? 'magnet' : 'gold';
+  const obj = powerMesh(kind); obj.position.set(LANES[lane], 1.15, z); world.add(obj);
+  powerUps.push({ obj, z, lane, kind });
+}
+const active = {};     // kind -> seconds left
+function givePower(kind) {
+  const first = !active[kind];
+  active[kind] = POWER[kind].t;
+  toast(T({ speed: 'pSpeed', magnet: 'pMagnet', gold: 'pGold' }[kind]));
+  whoosh(); jingle([660, 880, 1320], 0.07);
+  if (kind === 'speed') say('v_wow'); else say('v_yes');
+  addStat('powers', kind);
+  if (first) drawPowers();
+}
+function drawPowers() {
+  $('powers').innerHTML = Object.keys(active).map((k) => `<div class="pw" style="--c:${POWER[k].c}">${POWER[k].icon}<i><u id="pw_${k}"></u></i></div>`).join('');
+}
+function tickPowers(dt) {
+  let changed = false;
+  for (const k in active) {
+    active[k] -= dt;
+    if (active[k] <= 0) { delete active[k]; changed = true; continue; }
+    const el = $('pw_' + k); if (el) el.style.width = `${100 * active[k] / POWER[k].t}%`;
+  }
+  if (changed) drawPowers();
+  $('hud').classList.toggle('turbo', !!active.speed);
+}
+
 // ------------------------------------------------------------------ banana bridge
-let bridge, bridgeZ = 0, bridgeOn = false, bridgeDone = false, nextBridge = BRIDGE_FIRST;
+// nextBridge = distance of the next bridge centre; 1e9 = none planned yet (planned by time: BRIDGE_AFTER, then BRIDGE_GAP)
+let bridge, bridgeZ = 0, bridgeOn = false, bridgeDone = false, nextBridge = 1e9, nextBridgeT = BRIDGE_AFTER;
 function buildBridge() {
   bridge = normalised(ASSETS.bridge.scene, BRIDGE_LEN, 'long');
   bridge.rotation.y = Math.PI / 2;                       // long axis along the road
@@ -472,12 +614,18 @@ function spawnAhead(robZ) {
       spawnObstacle('lane', lane, z);
       const other = (lane + 1 + Math.floor(Math.random() * 2)) % 3; spawnBananas(other, z + 8, 6); safeLane = other;
       if (Math.random() < 0.4) spawnObstacle('lane', 3 - lane - other, z - 14);
-    } else spawnBananas(Math.floor(Math.random() * 3), z, 8);
+    } else {
+      const l = Math.floor(Math.random() * 3); spawnBananas(l, z, 8);
+      if (runT > nextPowerT) { spawnPower(l, z - 23); nextPowerT = runT + rnd(11, 18); }
+    }
     nextSpawn -= rnd(26, 40) * Math.min(1.6, 0.75 + speed / 30);
   }
 }
+// keep a stretch of road clear (for the parked motorbike / the waiting dancer) and return its z
+function clearStretch(len) { const z = nextSpawn - 12; nextSpawn = z - len; return z; }
 function clearItems() {
   for (const it of items) world.remove(it.obj); items.length = 0;
+  for (const p of powerUps) world.remove(p.obj); powerUps.length = 0;
   for (const b of bananas) { bananaIM.setMatrixAt(b.slot, ZERO); freeSlots.push(b.slot); } bananas.length = 0;
   bananaIM.instanceMatrix.needsUpdate = true;
 }
@@ -485,6 +633,7 @@ function clearItems() {
 // ------------------------------------------------------------------ game state & input
 let state = 'loading', speed = START_SPEED, dist = 0, nb = 0, bonus = 0;
 let lane = 1, x = 0, y = 0, vy = 0, sliding = 0, inAir = false, flipped = false, overT = 0;
+let vel = START_SPEED, level = 0, flips = 0;   // vel = speed + motorbike / turbo boosts
 const bestKey = () => 'brr_best_' + trackId;
 // music: starts at 50 %, slider + mute button; goes through a Web Audio gain (iPhones ignore audio.volume)
 const song = $('song');
@@ -504,15 +653,22 @@ function setLane(d) { if (state !== 'run') return; lane = Math.max(0, Math.min(2
 function jump() {
   if (state === 'dance') { if (danceT >= DANCE_T) escapeBridge(); return; }
   if (state !== 'run') return;
-  if (!inAir) { vy = JUMP_V; inAir = true; flipped = false; sliding = 0; play('Jump', { once: true, dur: 0.75 }); }
-  else if (!flipped) { flipped = true; vy = Math.max(vy, JUMP_V * 0.75); play('Backflip', { once: true, fade: 0.08, dur: 0.95 }); toast(T('flip')); bonus += 50; }
+  if (!inAir) { vy = JUMP_V; inAir = true; flipped = false; sliding = 0; if (!riding) play('Jump', { once: true, dur: 0.75 }); }
+  else if (!flipped) {
+    flipped = true; vy = Math.max(vy, JUMP_V * 0.75);
+    if (riding) flipRot = 0.001; else play('Backflip', { once: true, fade: 0.08, dur: 0.95 });
+    toast(T('flip')); addBonus(50);
+    if (++flips >= 10) unlock('flip10');
+  }
 }
 function slide() {
   if (state !== 'run') return;
   if (inAir) { vy = Math.min(vy, -18); return; }
-  sliding = 0.8; play('Slide', { once: true, fade: 0.08, dur: 0.8 });
+  sliding = 0.8; if (!riding) play('Slide', { once: true, fade: 0.08, dur: 0.8 });
 }
+const addBonus = (n) => { bonus += n * (active.gold ? 2 : 1); };
 addEventListener('keydown', (e) => {
+  if (!$('album').classList.contains('hidden')) { if (e.key === 'Escape' || e.key === 'Enter') $('album').classList.add('hidden'); return; }
   if (['ArrowLeft', 'a', 'A'].includes(e.key)) setLane(-1);
   else if (['ArrowRight', 'd', 'D'].includes(e.key)) setLane(1);
   else if (['ArrowUp', 'w', 'W', ' '].includes(e.key)) { e.preventDefault(); jump(); }
@@ -530,6 +686,9 @@ addEventListener('touchend', (e) => {
 });
 $('play').onclick = start; $('again').onclick = start;
 $('menu').onclick = () => showMenu();
+$('albumBtn').onclick = () => { buildAlbum(); $('album').classList.remove('hidden'); };
+$('albumClose').onclick = () => $('album').classList.add('hidden');
+for (const ev of ['touchstart', 'touchend', 'keydown']) { $('album').addEventListener(ev, (e) => e.stopPropagation()); $('albumBtn').addEventListener(ev, (e) => e.stopPropagation()); }
 // language switcher (top corner on the menu / game-over screens)
 for (const [code, label] of LANGS) $('lang').add(new Option(label, code));
 $('lang').value = lang; setLang(lang);
@@ -585,8 +744,16 @@ function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); 
 function resetRun() {
   clearItems(); speed = START_SPEED; dist = 0; nb = 0; bonus = 0; lane = 1; x = 0; y = 0; vy = 0; sliding = 0; inAir = false;
   nextSpawn = -60; segments.forEach((g, k) => placeSegment(g, k - 2));
-  bridgeOn = false; bridgeDone = false; nextBridge = BRIDGE_FIRST; if (bridge) bridge.visible = false;
-  runT = 0; nextFaster = 20; chaseT = 0; nextChase = rnd(14, 22);
+  bridgeOn = false; bridgeDone = false; nextBridge = 1e9; nextBridgeT = BRIDGE_AFTER; if (bridge) bridge.visible = false;
+  runT = 0; chaseT = 0; nextChase = rnd(14, 22);
+  vel = START_SPEED; level = 0; flips = 0; nextPowerT = 8;
+  for (const k in active) delete active[k]; drawPowers(); $('hud').classList.remove('turbo'); $('level').textContent = '';
+  if (riding) dismount(false);
+  if (bikeItem) { world.remove(bikeItem.obj); bikeItem = null; }
+  if (bikeFall) { scene.remove(bikeFall.obj); bikeFall = null; }
+  nextBikeT = BIKE_AFTER; invT = 0; flipRot = 0;
+  dancerState = 'none'; if (dancer) { scene.attach(dancer); dancer.visible = false; }
+  if (rob) rob.visible = true;
   cops.forEach((c) => { const u = c.userData; u.backNow = u.back0; u.mode = 'chase'; c.rotation.y = 0; c.position.y = 0; });
   $('count').className = '';
 }
@@ -610,12 +777,45 @@ function escapeBridge() {
   state = 'run'; speed = savedSpeed; bridgeDone = true;
   vy = JUMP_V * 1.25; inAir = true; flipped = true;
   play('Backflip', { once: true, fade: 0.06, dur: 1.05 });
-  $('count').className = ''; toast(T('bridgeEscaped')); bonus += 200; siren(0.6);
+  $('count').className = ''; toast(T('bridgeEscaped')); addBonus(200); siren(0.6);
   cops.forEach((c) => { c.userData.mode = 'fallen'; copPlay(c, 'Fall', true); });
+  confetti(140); say('v_wow', true); unlock('bridge');
+}
+
+// --- motorbike: get on, ride (faster, crash = just fall off), pick up the dancer, get off
+function mount() {
+  world.remove(bikeItem.obj); bikeItem = null;
+  riding = true; rideT = BIKE_RIDE; sliding = 0;
+  rideG.visible = true; rideG.add(rob); rob.position.set(0, SEAT.y - robSk.hipY + 0.1, SEAT.z); rob.rotation.set(0, 0, 0);
+  robMixer.stopAllAction(); robAction = null; applyPose(robSk, POSE_RIDE);
+  toast(T('bikeGet')); say('v_bike', true); jingle([392, 523, 659, 784], 0.07, 'square', 0.06); confetti(70);
+  unlock('bike'); addBonus(100);
+  nextDancerT = runT + 3.5;
+}
+// crash = true: the bike tumbles away and Rob lands running (a short blink of safety)
+function dismount(crash) {
+  if (!riding) return;
+  riding = false; engine(false); flipRot = 0;
+  const robWorld = new THREE.Vector3(); rob.getWorldPosition(robWorld);
+  scene.add(rob); rob.rotation.set(0, 0, 0);
+  if (crash) {
+    const obj = bikeModel(); obj.position.copy(rideG.position); scene.add(obj);
+    bikeFall = { obj, vy: 7, vx: (Math.random() < 0.5 ? -1 : 1) * 4, t: 0 };
+    invT = 2; vy = JUMP_V * 0.8; inAir = true; flipped = true; play('RollFlip', { once: true, fade: 0.05, dur: 0.9 });
+    toast(T('bikeLost')); whoosh(false);
+  } else if (state === 'run') { vy = JUMP_V * 0.7; inAir = true; flipped = true; play('Jump', { once: true, dur: 0.75 }); toast(T('bikeEnd')); }
+  rideG.visible = false; rideG.rotation.set(0, 0, 0);
+  nextBikeT = runT + BIKE_GAP;
+  if (dancerState === 'ride') {     // she hops off and waves goodbye by the road
+    scene.attach(dancer); dancer.rotation.set(0, 0, 0);
+    dancer.position.set(LANES[lane] + (lane === 2 ? -1.6 : 1.6), 0, rideG.position.z);
+    dancerState = 'bye'; dancerMixer.clipAction(ASSETS.dancer.animations[0]).reset().play();
+    if (state === 'run') toast(T('dancerBye'));
+  } else if (dancerState === 'wait') dancerState = 'bye';
 }
 
 // --- cops sprint up next to Rob now and then, then he leaves them behind
-let runT = 0, nextFaster = 20, chaseT = 0, nextChase = 18;
+let runT = 0, chaseT = 0, nextChase = 18;
 function siren(len = 1.4) {
   try {
     actx = actx || new AudioContext();
@@ -629,10 +829,12 @@ function siren(len = 1.4) {
 function start() {
   resetRun(); state = 'run';
   $('start').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.remove('hidden'); $('audio').classList.remove('hidden');
-  $('langBox').classList.add('hidden');
+  $('langBox').classList.add('hidden'); $('albumBtn').classList.add('hidden');
   play('Run', { fade: 0.25 });
   cops.forEach((c) => copPlay(c, 'Run'));
   toast(T('t_' + trackId));
+  setTimeout(() => say('v_go', true), 300);
+  addStat('worlds', trackId);
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // unlock sound inside the click
   connectMusic(); musicDuck = 1; applyMusic();
   song.currentTime = 0; song.play().catch(() => {});
@@ -640,14 +842,20 @@ function start() {
 function showMenu() {
   state = 'start'; resetRun(); play('Wave', { fade: 0.2 });
   $('over').classList.add('hidden'); $('hud').classList.add('hidden'); $('start').classList.remove('hidden');
-  $('langBox').classList.remove('hidden');
+  $('langBox').classList.remove('hidden'); $('albumBtn').classList.remove('hidden');
   refreshPicker();
 }
 function gameOver() {
   state = 'over'; overT = 0;
+  if (riding) dismount(false);
+  engine(false);
   const score = Math.floor(dist) + nb * 10 + bonus;
-  const best = Math.max(score, store.get(bestKey()));
+  const prev = store.get(bestKey());
+  const best = Math.max(score, prev);
   store.set(bestKey(), best);
+  addStat('bananas', nb); unlock('first');
+  if (score > prev && prev > 0) setTimeout(() => confetti(160), 1500);
+  $('albumBtn').classList.remove('hidden');
   $('overStats').innerHTML = T('stats', { nb, score, track: T('t_' + trackId), best });
   $('langBox').classList.remove('hidden');
   setTimeout(() => { if (state === 'over') $('over').classList.remove('hidden'); }, 1400);
@@ -659,30 +867,56 @@ function gameOver() {
 const clock = new THREE.Clock();
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 function update(dt) {
-  const t = clock.elapsedTime;
+  simT += dt; const t = simT;
   robMixer.update(dt);
   cops.forEach((c) => c.userData.mixer.update(dt));
 
+  const prevZ = -dist;
   if (state === 'run') {
     runT += dt;
-    // keeps getting faster: quick at first, then slower, up to MAX_SPEED (~85 s)
-    speed = Math.min(MAX_SPEED, speed + dt * (speed < 24 ? 0.38 : 0.22));
-    if (runT > nextFaster && speed < MAX_SPEED) { nextFaster += 20; toast(T('faster')); }
-    dist += speed * dt;
+    tickPowers(dt);
+    // a new speed level every 30 s (eased in), plus the motorbike / turbo boosts on top
+    const lv = Math.min(LEVEL_SPEEDS.length - 1, Math.floor(runT / LEVEL_EVERY));
+    if (lv !== level) { level = lv; toast(T('level', { n: lv + 1 })); jingle([523, 659, 784, 1047], 0.08); if (lv + 1 >= 5) unlock('lvl5'); }
+    $('level').textContent = '⚡ ' + (level + 1);
+    speed = Math.min(MAX_SPEED, speed + (LEVEL_SPEEDS[level] - speed) * Math.min(1, dt * 0.7));
+    const boost = (riding ? BIKE_BOOST : 0) + (active.speed ? 12 : 0);
+    vel += (speed + boost - vel) * Math.min(1, dt * 3);
+    dist += vel * dt;
     x += (LANES[lane] - x) * Math.min(1, dt * 14);
     const gy = deckH(-dist);
-    if (inAir) { vy += GRAV * dt; y += vy * dt; if (y <= gy) { y = gy; vy = 0; inAir = false; play('Run', { fade: 0.12 }); } }
+    if (inAir) { vy += GRAV * dt; y += vy * dt; if (y <= gy) { y = gy; vy = 0; inAir = false; if (!riding) play('Run', { fade: 0.12 }); } }
     else y = gy;
-    if (sliding > 0) { sliding -= dt; if (sliding <= 0 && !inAir) play('Run', { fade: 0.15 }); }
-    if (robActs.Run) robActs.Run.timeScale = 0.9 + speed / 28;
-    // bridge: stop in the middle and dance; hide it once far behind
+    if (sliding > 0) { sliding -= dt; if (sliding <= 0 && !inAir && !riding) play('Run', { fade: 0.15 }); }
+    if (robActs.Run) robActs.Run.timeScale = 0.9 + vel / 28;
+    if (invT > 0) invT -= dt;
+    // bridge: planned by time (after 1 min, then every BRIDGE_GAP s), beyond everything already spawned
+    if (!bridgeOn && nextBridge > 1e8 && runT >= nextBridgeT && !riding && !bikeItem) nextBridge = -nextSpawn + BRIDGE_LEN / 2 + 40;
     if (bridgeOn && !bridgeDone && !inAir && -dist <= bridgeZ) startDance();
-    if (bridgeOn && -dist < bridgeZ - BRIDGE_LEN / 2 - 70) { bridgeOn = false; bridge.visible = false; nextBridge += BRIDGE_EVERY; }
-    // cop chase moments (not near a bridge)
+    if (bridgeOn && -dist < bridgeZ - BRIDGE_LEN / 2 - 70) { bridgeOn = false; bridge.visible = false; nextBridge = 1e9; nextBridgeT = runT + BRIDGE_GAP; }
+    // cop chase moments (not near a bridge, not while riding: the cops can't keep up with the bike)
     if (chaseT > 0) {
       chaseT -= dt;
-      if (chaseT <= 0) { toast(T('copsEscaped')); bonus += 100; nextChase = runT + rnd(18, 30); }
-    } else if (runT > nextChase && Math.abs(-dist - bridgeAt()) > 140) { chaseT = 5; toast(T('copsComing')); siren(); }
+      if (chaseT <= 0) { toast(T('copsEscaped')); addBonus(100); nextChase = runT + rnd(18, 30); unlock('chase'); }
+    } else if (runT > nextChase && !riding && Math.abs(-dist - bridgeAt()) > 140) { chaseT = 5; toast(T('copsComing')); siren(); }
+    // motorbike: parked on the road ahead after 1.5 min, then again BIKE_GAP s after each ride
+    if (!riding && !bikeItem && runT >= nextBikeT && nextBridge > 1e8 && !bridgeOn) {
+      const z = clearStretch(45), l = Math.floor(Math.random() * 3);
+      const obj = new THREE.Group(), m = bikeModel(); obj.add(m);
+      const glow = glowSprite('#ffd21f'); glow.position.y = 0.5; glow.scale.setScalar(3.2); obj.add(glow);
+      obj.position.set(LANES[l], 0, z); world.add(obj); bikeItem = { obj, z, lane: l, m };
+    }
+    if (riding) {
+      rideT -= dt; engine(true, vel);
+      if (rideT <= 0) dismount(false);
+    }
+    // the dancer waits in a lane while Rob rides; drive into her lane to pick her up
+    if (riding && dancerState === 'none' && runT >= nextDancerT && rideT > 9) {
+      dancerLane = Math.floor(Math.random() * 3); dancerZ = clearStretch(30);
+      scene.attach(dancer); dancer.position.set(LANES[dancerLane], 0, dancerZ); dancer.rotation.set(0, 0, 0);
+      dancer.userData.glow.visible = true; dancer.visible = true; dancerState = 'wait';
+      dancerMixer.clipAction(ASSETS.dancer.animations[0]).reset().play();
+    }
   } else if (state === 'dance') {
     danceT += dt;
     x += (0 - x) * Math.min(1, dt * 6);
@@ -693,8 +927,44 @@ function update(dt) {
     if (danceT > DANCE_T + JUMP_WINDOW) { toast(T('caught')); gameOver(); }
   }
   const robZ = -dist;
-  rob.position.set(x, y, robZ);
-  rob.userData.model.rotation.z = state === 'run' ? (LANES[lane] - x) * -0.08 : 0;
+  // true when something at world z was passed this frame (works at any frame rate / speed)
+  const passed = (z, w) => z <= prevZ + w && z >= robZ - w;
+  if (riding) {
+    rideG.position.set(x, y, robZ);
+    rideG.rotation.z = (LANES[lane] - x) * -0.13;                 // lean into the lane change
+    if (flipRot > 0) { flipRot += dt / 0.7; rideG.rotation.x = Math.min(1, flipRot) * Math.PI * 2; if (flipRot >= 1) { flipRot = 0; rideG.rotation.x = 0; } }
+    else rideG.rotation.x = inAir ? THREE.MathUtils.clamp(vy * 0.018, -0.3, 0.3) : Math.sin(t * 30) * 0.004;
+    applyPose(robSk, sliding > 0 ? POSE_DUCK : POSE_RIDE);
+    rob.visible = true;
+  } else {
+    rob.position.set(x, y, robZ);
+    rob.userData.model.rotation.z = state === 'run' ? (LANES[lane] - x) * -0.08 : 0;
+    rob.visible = !(invT > 0 && Math.floor(invT * 12) % 2);
+  }
+  // parked bike ahead: slowly turns on the spot; run into it to ride
+  if (bikeItem) {
+    bikeItem.m.rotation.y = t * 1.6;
+    if (state === 'run' && bikeItem.lane === lane && y < 1.6 && passed(bikeItem.z, 1.2)) mount();
+    else if (bikeItem.z - robZ > 10) { world.remove(bikeItem.obj); bikeItem = null; nextBikeT = runT + 12; }
+  }
+  if (bikeFall) {   // the bike tumbling away after a crash
+    const b = bikeFall; b.t += dt; b.vy += GRAV * 0.6 * dt;
+    b.obj.position.x += b.vx * dt; b.obj.position.y = Math.max(0, b.obj.position.y + b.vy * dt); b.obj.rotation.z += b.vx * dt * 1.2; b.obj.rotation.x -= dt * 4;
+    if (b.t > 1.6) { scene.remove(b.obj); bikeFall = null; }
+  }
+  // the dancer
+  if (dancerState !== 'none') {
+    if (dancerState !== 'ride') dancerMixer.update(dt);
+    if (dancerState === 'wait') {
+      if (riding && lane === dancerLane && passed(dancerZ, 1.4)) {
+        dancerState = 'ride'; dancer.userData.glow.visible = false;
+        rideG.add(dancer); dancer.position.set(0, SEAT.y - dancerSk.hipY + 0.14, SEAT.z + 0.42); dancer.rotation.set(0, Math.PI, 0);
+        toast(T('dancerUp')); addBonus(500); confetti(150); say('v_wow', true); jingle([784, 988, 1175, 1568], 0.08); unlock('dancer');
+      } else if (dancerZ - robZ > 2) { dancerState = 'bye'; dancer.userData.glow.visible = false; }
+    }
+    if (dancerState === 'ride') applyPose(dancerSk, { ...POSE_PASSENGER, RightForeArm: [0, 0, -0.6 + Math.sin(t * 9) * 0.55] });
+    if (dancerState === 'bye' && dancer.position.z - robZ > 30) { dancer.visible = false; dancerState = 'none'; nextDancerT = runT + 4; }
+  }
 
   const chasing = state === 'run' && chaseT > 0;
   cops.forEach((c, i) => {
@@ -732,33 +1002,58 @@ function update(dt) {
   });
 
   // bananas (instanced)
+  const magnet = state === 'run' && (active.magnet || active.speed);
+  const collect = () => { nb++; blip(); if (active.gold) bonus += 10; if (nb === 100) unlock('b100'); };
   for (let i = bananas.length - 1; i >= 0; i--) {
     const b = bananas[i];
+    if (b.x === undefined) b.x = LANES[b.lane];
+    if (magnet && !b.got && b.z - robZ > -26 && b.z - robZ < 2) {     // fly to Rob
+      const k = Math.min(1, dt * 7); b.x += (x - b.x) * k; b.y += (y + 0.8 - b.y) * k; b.z += (robZ - b.z) * k; b.mag = true;
+      if (Math.hypot(b.x - x, b.z - robZ) < 1.0) { b.got = true; collect(); }
+    }
     const dz = b.z - robZ;
-    if (state === 'run' && !b.got && Math.abs(dz) < 0.9 && b.lane === lane && Math.abs((y + 0.7) - b.y) < 1.2) { b.got = true; nb++; blip(); }
+    if (state === 'run' && !b.got && !b.mag && b.lane === lane && passed(b.z, 0.9) && Math.abs((y + 0.7) - b.y) < 1.2) { b.got = true; collect(); }
     let s = 0.9, yy = b.y;
     if (b.got) { b.t += dt; s = 0.9 * (1 + b.t * 6); yy += b.t * 4; }
     if (dz > 12 || b.t > 0.2) { bananaIM.setMatrixAt(b.slot, ZERO); freeSlots.push(b.slot); bananas.splice(i, 1); continue; }
-    _p.set(LANES[b.lane], yy, b.z); _q.setFromEuler(_e.set(0, t * 3 + b.z, 0)); _s.setScalar(s);
+    _p.set(b.x, yy, b.z); _q.setFromEuler(_e.set(0, t * 3 + b.z, 0)); _s.setScalar(s);
     bananaIM.setMatrixAt(b.slot, _m.compose(_p, _q, _s));
   }
   bananaIM.instanceMatrix.needsUpdate = true;
 
   if (state === 'run') {
     spawnAhead(robZ);
+    if (autopilot) autoPlay(robZ);
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i], dz = it.z - robZ;
       if (it.type === 'slide' && it.obj.children[0]?.userData.bob !== undefined)
         it.obj.children.forEach((c) => { c.position.y = 1.0 + Math.sin(t * 2 + c.userData.bob) * 0.12; });
-      if (Math.abs(dz) < 0.75) {
+      if (it.fly) {      // smashed by the turbo banana: flies off the road
+        const f = it.fly; f.vy += GRAV * 0.5 * dt;
+        it.obj.position.x += f.vx * dt; it.obj.position.y += f.vy * dt; it.obj.position.z -= dt * 6; it.obj.rotation.x += dt * 7; it.obj.rotation.z += f.vx * dt * 0.6;
+        if (it.obj.position.y < -8) { world.remove(it.obj); items.splice(i, 1); }
+        continue;
+      }
+      if (passed(it.z, 0.75)) {
         let hit = false;
         if (it.type === 'jump') hit = it.lane === lane && y < it.h * 0.8;
         else if (it.type === 'jump3') hit = y < it.h * 0.8;
         else if (it.type === 'slide') hit = sliding <= 0 && !(y > 2.1);
         else hit = Math.abs(LANES[it.lane] - x) < 1.3 && y < 2.3;
-        if (hit && !window.__god) { gameOver(); break; }
+        if (hit && !window.__god) {
+          if (active.speed) { it.fly = { vx: (x <= it.obj.position.x ? 1 : -1) * rnd(5, 9), vy: rnd(9, 13) }; addBonus(20); whoosh(false); continue; }
+          if (invT > 0) { /* still blinking after a fall */ }
+          else if (riding) dismount(true);
+          else { gameOver(); break; }
+        }
       }
       if (dz > 12) { world.remove(it.obj); items.splice(i, 1); }
+    }
+    for (let i = powerUps.length - 1; i >= 0; i--) {
+      const p = powerUps[i];
+      p.obj.children[0].rotation.y = t * 2.4; p.obj.position.y = 1.15 + Math.sin(t * 3 + p.z) * 0.15;
+      if (p.lane === lane && passed(p.z, 1.0) && y < 2.6) { givePower(p.kind); world.remove(p.obj); powerUps.splice(i, 1); continue; }
+      if (p.z - robZ > 12) { world.remove(p.obj); powerUps.splice(i, 1); }
     }
     for (const g of segments) if (g.position.z - SEG > robZ + 60) {
       placeSegment(g, Math.max(...segments.map((s) => s.userData.index)) + 1);
@@ -769,7 +1064,8 @@ function update(dt) {
 
   // camera
   if (state === 'run') {
-    camPos.set(x * 0.65, 2.7 + y * 0.35, robZ + 5.6);
+    const back = riding ? 6.3 : 5.6;
+    camPos.set(x * 0.65, (riding ? 2.95 : 2.7) + y * 0.35, robZ + back);
     camLook.set(x * 0.5, 1.0 + y * 0.3, robZ - 9);
   } else if (state === 'dance') {   // orbit around the dance, then back behind Rob for the countdown jump
     if (danceT < DANCE_T - 3.2) {
@@ -784,6 +1080,9 @@ function update(dt) {
   }
   camera.position.lerp(camPos, state === 'run' ? Math.min(1, dt * 10) : Math.min(1, dt * (state === 'dance' ? 4 : 3)));
   camera.lookAt(camLook);
+  const fov = 58 + (state === 'run' ? (active.speed ? 14 : 0) + (riding ? 4 : 0) : 0);
+  if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
+  if (window.__camHook) window.__camHook(camera, { x, y, robZ, state, dt, t, danceT });
 
   sun.position.set(x + 14, 30, robZ + 10); sun.target.position.set(x, 0, robZ - 6);
   rim.position.set(x - 6, 6, robZ - 10); rim.target.position.copy(rob.position);
@@ -829,6 +1128,33 @@ function adapt(dt) {
   sun.shadow.mapSize.setScalar(pixelRatio < 1 || MOBILE ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
 }
 
+// autopilot for recording gameplay: dodge what is ahead like a good player
+function autoPlay(robZ) {
+  const laneBlocked = (l, near, far) => items.some((it) => it.type === 'lane' && it.lane === l && it.z - robZ < -near && it.z - robZ > -far);
+  for (const it of items) {
+    const ahead = robZ - it.z;
+    if (ahead < 0.5) continue;
+    if (it.type === 'lane' && it.lane === lane && ahead < 26) {
+      const opts = [lane - 1, lane + 1].filter((l) => l >= 0 && l <= 2 && !laneBlocked(l, -2, 30));
+      if (opts.length) { const l = opts[Math.floor(Math.random() * opts.length)]; setLane(l - lane); }
+    }
+    const reach = vel * 0.33;
+    if ((it.type === 'jump3' || (it.type === 'jump' && it.lane === lane)) && ahead < reach + 1 && ahead > reach - 3 && !inAir) jump();
+    if (it.type === 'slide' && ahead < vel * 0.3 + 0.5 && sliding <= 0 && !inAir) slide();
+  }
+}
+function captureSize(W, H) {
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+}
+if (CAPTURE) window.__game = {
+  selectTrack, start, showMenu, update, captureSize, renderer, camera, scene,
+  render: () => renderer.render(scene, camera),
+  set autopilot(v) { autopilot = v; }, get state() { return state; }, get dist() { return dist; },
+  toBridge: () => window.__dbg.toBridge(), chase: () => { nextChase = runT; }, jump, setLane, flip: () => { jump(); },
+  noChase: () => { nextChase = 1e9; }, get danceT() { return danceT; },
+};
+
 function loop() {
   const dt = Math.min(0.05, clock.getDelta());
   if (state !== 'loading') update(dt);
@@ -847,10 +1173,11 @@ function hudIcon() {
 }
 
 loadMany([...BASE, ...trackAssets('city')], $('bar').firstChild).then(() => {
-  buildEnvironment(); buildRob(); buildCops(); buildBridge(); hudIcon(); buildPicker();
+  buildEnvironment(); buildRob(); buildCops(); buildBridge(); buildBike(); buildDancer(); hudIcon(); buildPicker();
   applyTrack('city');
   showMenu();
   $('loading').classList.add('hidden');
+  if (CAPTURE) { window.__ready = true; $('start').classList.add('hidden'); $('langBox').classList.add('hidden'); $('albumBtn').classList.add('hidden'); return; }
   loop();
   loadMany(trackAssets('underwater')).catch(() => {});
 }).catch((e) => { $('loading').firstChild.textContent = T('loadErr') + e; console.error(e); });

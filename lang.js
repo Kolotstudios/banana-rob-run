@@ -67,6 +67,65 @@ const S = {
   },
 };
 
+// power-ups, motorcycle, dancer, levels, sticker album, Rob's voice lines
+const X = {
+  he: {
+    level: '⚡ שלב {n}!', pSpeed: '🚀 בננת טורבו!', pMagnet: '🧲 מגנט בננות!', pGold: '✨ בננת זהב! כפול נקודות',
+    bikeGet: '🏍️ על האופנוע!', bikeLost: 'אופס! נפלת מהאופנוע', bikeEnd: 'נגמר הדלק – רצים!', dancerUp: '🌺 הרקדנית עלתה! +500', dancerBye: 'להתראות! 👋',
+    stickerNew: 'מדבקה חדשה!', album: 'אלבום מדבקות', close: 'סגור', albumCount: '{n} מתוך {m} מדבקות',
+    v_go: 'יאללה!', v_wow: 'וואו!', v_yes: 'יש!', v_bike: 'וּוּוּם!',
+    s_first: 'ריצה ראשונה', s_b100: '100 בננות בריצה אחת', s_b1000: '1000 בננות בסך הכול', s_flip10: '10 סלטות בריצה אחת',
+    s_chase: 'ברחת מהשוטרים', s_bridge: 'קפצת מעל השוטרים בגשר', s_lvl5: 'הגעת לשלב 5', s_s5000: '5000 נקודות',
+    s_bike: 'רכבת על האופנוע', s_dancer: 'הרקדנית עלתה איתך', s_power3: 'כל 3 הבננות המיוחדות', s_worlds: 'שיחקת בכל 4 העולמות',
+  },
+  en: {
+    level: '⚡ Level {n}!', pSpeed: '🚀 Turbo banana!', pMagnet: '🧲 Banana magnet!', pGold: '✨ Golden banana! Double points',
+    bikeGet: '🏍️ Ride on!', bikeLost: 'Oops! You fell off the bike', bikeEnd: 'Out of fuel – run!', dancerUp: '🌺 The dancer hopped on! +500', dancerBye: 'Bye bye! 👋',
+    stickerNew: 'New sticker!', album: 'Sticker album', close: 'Close', albumCount: '{n} of {m} stickers',
+    v_go: "Let's go!", v_wow: 'Wow!', v_yes: 'Yes!', v_bike: 'Vroom!',
+    s_first: 'First run', s_b100: '100 bananas in one run', s_b1000: '1000 bananas in total', s_flip10: '10 flips in one run',
+    s_chase: 'Escaped the cops', s_bridge: 'Jumped over the cops on the bridge', s_lvl5: 'Reached level 5', s_s5000: '5000 points',
+    s_bike: 'Rode the motorbike', s_dancer: 'The dancer rode with you', s_power3: 'All 3 special bananas', s_worlds: 'Played all 4 worlds',
+  },
+  ar: {
+    level: '⚡ المستوى {n}!', pSpeed: '🚀 موزة توربو!', pMagnet: '🧲 مغناطيس الموز!', pGold: '✨ موزة ذهبية! نقاط مضاعفة',
+    bikeGet: '🏍️ على الدراجة!', bikeLost: 'أوبس! سقطت عن الدراجة', bikeEnd: 'نفد الوقود – اركض!', dancerUp: '🌺 الراقصة ركبت معك! +500', dancerBye: 'مع السلامة! 👋',
+    stickerNew: 'ملصق جديد!', album: 'ألبوم الملصقات', close: 'إغلاق', albumCount: '{n} من {m} ملصقات',
+    v_go: 'يلا!', v_wow: 'واو!', v_yes: 'نعم!', v_bike: 'فرووم!',
+    s_first: 'أول ركضة', s_b100: '100 موزة في ركضة واحدة', s_b1000: '1000 موزة بالمجموع', s_flip10: '10 شقلبات في ركضة واحدة',
+    s_chase: 'هربت من الشرطة', s_bridge: 'قفزت فوق الشرطة على الجسر', s_lvl5: 'وصلت إلى المستوى 5', s_s5000: '5000 نقطة',
+    s_bike: 'ركبت الدراجة النارية', s_dancer: 'الراقصة ركبت معك', s_power3: 'كل الموزات الخاصة الثلاث', s_worlds: 'لعبت في العوالم الأربعة',
+  },
+  ru: {
+    level: '⚡ Уровень {n}!', pSpeed: '🚀 Турбо-банан!', pMagnet: '🧲 Банановый магнит!', pGold: '✨ Золотой банан! Двойные очки',
+    bikeGet: '🏍️ Поехали!', bikeLost: 'Ой! Ты упал с мотоцикла', bikeEnd: 'Бензин кончился – бегом!', dancerUp: '🌺 Танцовщица запрыгнула! +500', dancerBye: 'Пока-пока! 👋',
+    stickerNew: 'Новая наклейка!', album: 'Альбом наклеек', close: 'Закрыть', albumCount: '{n} из {m} наклеек',
+    v_go: 'Поехали!', v_wow: 'Вау!', v_yes: 'Да!', v_bike: 'Врум!',
+    s_first: 'Первый забег', s_b100: '100 бананов за забег', s_b1000: '1000 бананов всего', s_flip10: '10 сальто за забег',
+    s_chase: 'Убежал от полиции', s_bridge: 'Перепрыгнул полицию на мосту', s_lvl5: 'Достиг 5 уровня', s_s5000: '5000 очков',
+    s_bike: 'Покатался на мотоцикле', s_dancer: 'Танцовщица прокатилась с тобой', s_power3: 'Все 3 особых банана', s_worlds: 'Сыграл во всех 4 мирах',
+  },
+  es: {
+    level: '⚡ ¡Nivel {n}!', pSpeed: '🚀 ¡Plátano turbo!', pMagnet: '🧲 ¡Imán de plátanos!', pGold: '✨ ¡Plátano dorado! Puntos dobles',
+    bikeGet: '🏍️ ¡A la moto!', bikeLost: '¡Uy! Te caíste de la moto', bikeEnd: 'Sin gasolina – ¡a correr!', dancerUp: '🌺 ¡La bailarina se subió! +500', dancerBye: '¡Adiós! 👋',
+    stickerNew: '¡Pegatina nueva!', album: 'Álbum de pegatinas', close: 'Cerrar', albumCount: '{n} de {m} pegatinas',
+    v_go: '¡Vamos!', v_wow: '¡Guau!', v_yes: '¡Sí!', v_bike: '¡Brum!',
+    s_first: 'Primera carrera', s_b100: '100 plátanos en una carrera', s_b1000: '1000 plátanos en total', s_flip10: '10 volteretas en una carrera',
+    s_chase: 'Escapaste de la policía', s_bridge: 'Saltaste sobre la policía en el puente', s_lvl5: 'Llegaste al nivel 5', s_s5000: '5000 puntos',
+    s_bike: 'Montaste en la moto', s_dancer: 'La bailarina fue contigo', s_power3: 'Los 3 plátanos especiales', s_worlds: 'Jugaste en los 4 mundos',
+  },
+  fr: {
+    level: '⚡ Niveau {n} !', pSpeed: '🚀 Banane turbo !', pMagnet: '🧲 Aimant à bananes !', pGold: '✨ Banane dorée ! Points doublés',
+    bikeGet: '🏍️ En moto !', bikeLost: 'Oups ! Tu es tombé de la moto', bikeEnd: "Plus d'essence – cours !", dancerUp: '🌺 La danseuse est montée ! +500', dancerBye: 'Au revoir ! 👋',
+    stickerNew: 'Nouvel autocollant !', album: "Album d'autocollants", close: 'Fermer', albumCount: '{n} sur {m} autocollants',
+    v_go: "C'est parti !", v_wow: 'Waouh !', v_yes: 'Ouais !', v_bike: 'Vroum !',
+    s_first: 'Première course', s_b100: '100 bananes en une course', s_b1000: '1000 bananes au total', s_flip10: '10 saltos en une course',
+    s_chase: 'Échappé à la police', s_bridge: 'Sauté par-dessus la police sur le pont', s_lvl5: 'Niveau 5 atteint', s_s5000: '5000 points',
+    s_bike: 'Fait de la moto', s_dancer: 'La danseuse est venue avec toi', s_power3: 'Les 3 bananes spéciales', s_worlds: 'Joué dans les 4 mondes',
+  },
+};
+for (const k in X) Object.assign(S[k], X[k]);
+
 function pickInitial() {
   try { const s = localStorage.getItem('brr_lang'); if (s && S[s]) return s; } catch (e) {}
   const nav = (navigator.language || 'he').slice(0, 2).toLowerCase();

@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
@@ -81,6 +81,40 @@
   #vol::-webkit-slider-thumb { -webkit-appearance:none; width:24px; height:24px; border-radius:50%; background:var(--yellow); border:3px solid #8a4300; }
   #vol::-moz-range-thumb { width:20px; height:20px; border-radius:50%; background:var(--yellow); border:3px solid #8a4300; }
   @media (max-height:520px) { #audio { bottom:8px; left:8px; } #vol { width:80px; } }
+  /* active power-ups: icon + shrinking bar, under the score */
+  #powers { position:absolute; top:92px; width:100%; display:flex; justify-content:center; gap:10px; direction:ltr; }
+  .pw { display:flex; align-items:center; gap:6px; padding:4px 10px 4px 6px; border-radius:30px; background:rgba(40,20,0,.5);
+        border:3px solid var(--c,#FFD21F); color:#fff; font-size:26px; }
+  .pw i { display:block; width:64px; height:9px; border-radius:6px; background:rgba(255,255,255,.25); overflow:hidden; }
+  .pw i u { display:block; height:100%; background:var(--c,#FFD21F); }
+  #score #level { color:var(--yellow); margin-top:2px; }
+  #hud.turbo::after { content:''; position:absolute; inset:0; pointer-events:none;
+        background:radial-gradient(ellipse at center, transparent 55%, rgba(80,220,255,.35)); animation:pulse .35s infinite alternate; }
+  @keyframes pulse { to { opacity:.55; } }
+  #confetti { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:9; }
+  #stickerPop { position:fixed; top:16%; left:50%; z-index:9; transform:translate(-50%,0) scale(.4); opacity:0; pointer-events:none;
+        display:flex; flex-direction:column; align-items:center; gap:4px; padding:14px 30px 16px; border-radius:30px;
+        background:linear-gradient(#fffbe0,#ffe066); border:5px solid #fff; box-shadow:0 10px 0 #c98400, 0 18px 40px rgba(0,0,0,.45); }
+  #stickerPop.on { animation:sticker 2.3s ease-out forwards; }
+  #stickerPop em { font-style:normal; font-weight:900; font-size:22px; color:#c0392b; }
+  #stickerPop b { font-size:64px; line-height:1.05; filter:drop-shadow(0 4px 0 rgba(0,0,0,.2)); }
+  #stickerPop span { font-weight:900; font-size:22px; color:#5a2a00; text-align:center; }
+  @keyframes sticker { 0% { opacity:0; transform:translate(-50%,0) scale(.4) rotate(-12deg); } 12% { opacity:1; transform:translate(-50%,0) scale(1.1) rotate(4deg); }
+        20% { transform:translate(-50%,0) scale(1) rotate(0); } 85% { opacity:1; transform:translate(-50%,0) scale(1); } 100% { opacity:0; transform:translate(-50%,-40px) scale(.9); } }
+  #albumBtn { position:fixed; top:14px; right:14px; z-index:6; font-size:20px; padding:8px 18px; }
+  #album { position:fixed; inset:0; z-index:11; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.6); pointer-events:auto; }
+  #album > div { width:min(94vw,720px); max-height:90vh; overflow:auto; padding:18px; border-radius:28px; text-align:center;
+        background:linear-gradient(#fff6c9,#ffd75a); border:5px solid #fff; box-shadow:0 12px 0 #c98400; }
+  #album h2 { margin:0 0 4px; color:#7a3e00; font-size:34px; font-weight:900; }
+  #albumCount { color:#7a3e00; font-weight:800; margin-bottom:12px; }
+  #albumGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:12px; margin-bottom:14px; }
+  .sticker { padding:10px 6px; border-radius:20px; background:rgba(255,255,255,.55); border:3px dashed rgba(122,62,0,.35); filter:grayscale(1); opacity:.6; }
+  .sticker.got { background:#fff; border:3px solid #ffb800; filter:none; opacity:1; box-shadow:0 5px 0 #e0a000; transform:rotate(-2deg); }
+  .sticker:nth-child(even).got { transform:rotate(2deg); }
+  .sticker b { display:block; font-size:50px; }
+  .sticker span { display:block; font-size:14px; font-weight:800; color:#5a2a00; line-height:1.2; }
+  @media (max-height:520px) { #albumBtn { top:6px; right:6px; font-size:15px; padding:5px 12px; } #powers { top:70px; } .pw { font-size:20px; } .pw i { width:46px; }
+    #stickerPop { top:22%; padding:6px 18px 8px; border-width:3px; } #stickerPop b { font-size:40px; } #stickerPop em, #stickerPop span { font-size:15px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -93,10 +127,19 @@
 
 <div id="hud" class="hidden">
   <div id="bananas" class="pill"><img id="bananaIcon" alt=""><span id="bcount">0</span></div>
-  <div id="score" class="pill"><div><small data-i18n="points">נקודות</small><span id="scount">0</span></div></div>
+  <div id="score" class="pill"><div><small data-i18n="points">נקודות</small><span id="scount">0</span><small id="level"></small></div></div>
+  <div id="powers"></div>
   <div id="toast"></div>
   <div id="count"></div>
 </div>
+<canvas id="confetti"></canvas>
+<div id="stickerPop"><em></em><b></b><span></span></div>
+<button class="btn small hidden" id="albumBtn">📒 <span data-i18n="album">אלבום מדבקות</span></button>
+<div id="album" class="hidden"><div>
+  <h2 data-i18n="album">אלבום מדבקות</h2><div id="albumCount"></div>
+  <div id="albumGrid"></div>
+  <button class="btn small" id="albumClose" data-i18n="close">סגור</button>
+</div></div>
 
 <div id="start" class="screen hidden">
   <h1>BANANA <span>ROB</span> RUN</h1>
