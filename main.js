@@ -95,7 +95,14 @@ const TRACK_ORDER = ['city', 'underwater', 'lunapark', 'beach'];
 
 // ------------------------------------------------------------------ renderer / scene
 const MOBILE = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
-const MAX_PR = MOBILE ? 1.25 : 1.5;
+// Lite mode for weak phones. It only removes costs the eye barely notices: houses and far trees stop casting shadows
+// (Rob, cops, obstacles and roadside trees still do), the cops behind animate at half rate, and the sharpness cap
+// is 1.0 instead of 1.25. Colours, lighting, decor density and models stay the same. Turns on at start for
+// low-core/low-memory phones, or mid-run when the frame rate is still low at resolution 1.0. ?lite / ?full force it for testing.
+const QS = new URLSearchParams(location.search);
+const WEAK = MOBILE && ((navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4));
+let LITE = QS.has('lite') || (WEAK && !QS.has('full'));
+let MAX_PR = MOBILE ? (LITE ? 1 : 1.25) : 1.5;
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 let pixelRatio = Math.min(devicePixelRatio, MOBILE ? 1 : 1.5);
 renderer.setPixelRatio(pixelRatio);
@@ -130,7 +137,7 @@ window.__dbg = { renderer, scene, get: () => ({ state, dist, speed, vel, level, 
   toBridge: () => { nextBridgeT = 0; },
   chase: () => { nextChase = 0; }, god: (v) => { window.__god = v; },
   bike: () => { nextBikeT = 0; nextBridgeT = Math.max(nextBridgeT, runT + 200); },
-  power: (k) => givePower(k), time: (s) => { runT = s; } };
+  power: (k) => givePower(k), time: (s) => { runT = s; }, lite: () => LITE, enableLite: () => enableLite() };
 
 // ?capture : no realtime loop; scripts/ad capture drives the game frame by frame (see scripts/capture_server.py)
 const CAPTURE = new URLSearchParams(location.search).has('capture');
@@ -290,7 +297,8 @@ function buildDecor(track) {
       quota[key] = q;
       meshes[key] = propParts(k, r.axis || 'y').map(({ geometry, material }) => {
         const im = new THREE.InstancedMesh(geometry, material, q * NSEG);
-        im.castShadow = r.x[0] < 12; im.receiveShadow = r.x[0] < 25; im.frustumCulled = false;
+        im.userData.nearX = r.x[0];
+        im.castShadow = r.x[0] < (LITE ? 8 : 12); im.receiveShadow = r.x[0] < 25; im.frustumCulled = false;
         world.add(im); return im;
       });
     }
@@ -888,10 +896,12 @@ function gameOver() {
 // ------------------------------------------------------------------ main loop
 const clock = new THREE.Clock();
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let copAcc = 0, copTick = 0;
 function update(dt) {
   simT += dt; const t = simT;
   robMixer.update(dt);
-  cops.forEach((c) => c.userData.mixer.update(dt));
+  copAcc += dt;
+  if (!LITE || (++copTick & 1) === 0) { cops.forEach((c) => c.userData.mixer.update(copAcc)); copAcc = 0; }
 
   const prevZ = -dist;
   if (state === 'run') {
@@ -1137,6 +1147,11 @@ function blip() {
 }
 
 // adaptive resolution: drop pixel ratio when the frame rate sags, raise it back when there is headroom
+function enableLite() {   // no shader recompiles here: only shadow casting flags and caps change, so no hitch
+  LITE = true; MAX_PR = 1;
+  if (decor) for (const list of Object.values(decor.meshes)) list.forEach((im) => { im.castShadow = im.userData.nearX < 8; });
+  if (pixelRatio > 1) { pixelRatio = 1; renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight); }
+}
 // Each change reallocates the canvas (a visible hitch), so: drop only after two slow windows in a row,
 // climb only after five fast ones, and stop climbing once we have had to drop twice (no ping-pong on phones).
 let fpsT = 0, fpsN = 0, slowN = 0, fastN = 0, drops = 0;
@@ -1148,6 +1163,8 @@ function adapt(dt) {
   const maxPR = Math.min(devicePixelRatio, MAX_PR), minPR = MOBILE ? 0.6 : 0.75;
   slowN = fps < 50 ? slowN + 1 : 0;
   fastN = fps > 58 ? fastN + 1 : 0;
+  // on a phone that is still slow at 1.0, try lite mode first: it keeps the picture sharper than dropping resolution
+  if (slowN >= 2 && MOBILE && !LITE && pixelRatio <= 1) { enableLite(); slowN = 0; return; }
   if (slowN >= 2 && pixelRatio > minPR) { pixelRatio = Math.max(minPR, pixelRatio - 0.25); drops++; slowN = 0; }
   else if (fastN >= 5 && drops < 2 && pixelRatio < maxPR) { pixelRatio = Math.min(maxPR, pixelRatio + 0.25); fastN = 0; }
   else return;
