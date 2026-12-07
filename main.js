@@ -104,7 +104,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;   // keeps true, saturated hues (like the clip)
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;   // soft PCF = many more texture taps per pixel on phones
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -452,9 +452,13 @@ const POSE_PASSENGER = {
 // --- Rob's banana motorbike (refs/motorcycle.png -> Meshy model): rideG = bike + rider + passenger
 const BIKE_LEN = 1.85, SEAT = { y: 0.42, z: 0.12 };
 let rideG, bikeItem = null, riding = false, rideT = 0, nextBikeT = BIKE_AFTER, robSk, invT = 0, flipRot = 0, bikeFall = null;
-function bikeModel() {
-  const m = normalised(ASSETS.motorcycle.scene, BIKE_LEN, 'long');
-  m.children[0].rotation.y = -Math.PI / 2;      // headlight (-X in the model) to the front (-Z)
+let bikeProto = null;
+function bikeModel() {   // normalise once, then cheap clones (shared geometry/materials) so a spawn never stalls
+  if (!bikeProto) {
+    bikeProto = normalised(ASSETS.motorcycle.scene, BIKE_LEN, 'long');
+    bikeProto.children[0].rotation.y = -Math.PI / 2;      // headlight (-X in the model) to the front (-Z)
+  }
+  const m = bikeProto.clone(true); m.userData.dims = bikeProto.userData.dims;
   return m;
 }
 function buildBike() {
@@ -510,12 +514,16 @@ function spawnBananas(lane, z0, n = 6, arc = false) {
   }
 }
 // ------------------------------------------------------------------ power-ups (turbo banana, banana magnet, golden banana)
+const GLOW_MAT = {};   // one texture + material per colour (a new canvas texture per spawn = a GPU upload hitch + a leak)
 function glowSprite(color) {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  gr.addColorStop(0, color); gr.addColorStop(0.35, color + '88'); gr.addColorStop(1, color + '00');
-  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 }));
+  if (!GLOW_MAT[color]) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gr.addColorStop(0, color); gr.addColorStop(0.35, color + '88'); gr.addColorStop(1, color + '00');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    GLOW_MAT[color] = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 });
+  }
+  const s = new THREE.Sprite(GLOW_MAT[color]);
   s.scale.setScalar(1.8); return s;
 }
 const PW_MAT = {
@@ -548,11 +556,13 @@ function powerMesh(kind) {
   inner.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return g;
 }
+const PW_PROTO = {};
+const powerProto = (kind) => PW_PROTO[kind] || (PW_PROTO[kind] = powerMesh(kind));   // geometry built once per kind
 const powerUps = [];   // {obj, z, lane, kind}
 let nextPowerT = 8;
 function spawnPower(lane, z) {
   const r = Math.random(), kind = r < 0.38 ? 'speed' : r < 0.75 ? 'magnet' : 'gold';
-  const obj = powerMesh(kind); obj.position.set(LANES[lane], 1.15, z); world.add(obj);
+  const obj = powerProto(kind).clone(true); obj.position.set(LANES[lane], 1.15, z); world.add(obj);
   powerUps.push({ obj, z, lane, kind });
 }
 const active = {};     // kind -> seconds left
@@ -725,16 +735,30 @@ async function selectTrack(id) {
   $('loadingTrack').classList.remove('hidden');
   await loadMany(trackAssets(id));
   applyTrack(id); refreshPicker();
-  // compile every obstacle's shaders now (an obstacle appearing mid-run would otherwise stall a frame)
-  const warm = new THREE.Group();
-  for (const [name, size, axis] of Object.values(track.obs)) warm.add(make(name, size, axis));
-  warm.position.set(0, -50, 0); scene.add(warm);
-  try { await renderer.compileAsync(scene, camera); } catch (e) {}
-  scene.remove(warm);
+  await warmUp();
   $('loadingTrack').classList.add('hidden');
   // warm up the next world in the background
   const nxt = TRACK_ORDER[(TRACK_ORDER.indexOf(id) + 1) % TRACK_ORDER.length];
   loadMany(trackAssets(nxt)).catch(() => {});
+}
+// compile every obstacle's shaders now (an obstacle appearing mid-run would otherwise stall a frame)
+// + the motorbike, power-ups, glows and dancer that only show up minutes into a run. One real render with them in
+// front of the camera (hidden by the loading screen) also compiles the shadow shaders and uploads their textures.
+async function warmUp() {
+  const warm = new THREE.Group();
+  for (const [name, size, axis] of Object.values(track.obs)) warm.add(make(name, size, axis));
+  if (ASSETS.motorcycle) warm.add(bikeModel(), glowSprite('#ffd21f'));
+  for (const k of ['speed', 'magnet', 'gold']) warm.add(powerProto(k).clone(true));
+  warm.children.forEach((c, i) => c.position.set((i % 4 - 1.5) * 1.5, Math.floor(i / 4) * 1.2, 0));
+  camera.updateMatrixWorld();
+  warm.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(8));
+  scene.add(warm);
+  const dancerWasHidden = dancer && !dancer.visible;
+  if (dancerWasHidden) { dancer.visible = true; dancer.position.copy(warm.position); }
+  try { await renderer.compileAsync(scene, camera); } catch (e) {}
+  renderer.render(scene, camera);
+  scene.remove(warm);
+  if (dancerWasHidden) dancer.visible = false;
 }
 
 let toastT = 0;
@@ -1113,17 +1137,23 @@ function blip() {
 }
 
 // adaptive resolution: drop pixel ratio when the frame rate sags, raise it back when there is headroom
-let fpsT = 0, fpsN = 0;
+// Each change reallocates the canvas (a visible hitch), so: drop only after two slow windows in a row,
+// climb only after five fast ones, and stop climbing once we have had to drop twice (no ping-pong on phones).
+let fpsT = 0, fpsN = 0, slowN = 0, fastN = 0, drops = 0;
 function adapt(dt) {
+  if (state !== 'run' && state !== 'dance') { fpsT = 0; fpsN = 0; return; }   // menus/loading are not representative
   fpsT += dt; fpsN++;
-  if (fpsT < 2) return;
+  if (fpsT < 1.5) return;
   const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
   const maxPR = Math.min(devicePixelRatio, MAX_PR), minPR = MOBILE ? 0.6 : 0.75;
-  if (fps < 48 && pixelRatio > minPR) pixelRatio = Math.max(minPR, pixelRatio - 0.25);
-  else if (fps > 58 && pixelRatio < maxPR) pixelRatio = Math.min(maxPR, pixelRatio + 0.25);
+  slowN = fps < 50 ? slowN + 1 : 0;
+  fastN = fps > 58 ? fastN + 1 : 0;
+  if (slowN >= 2 && pixelRatio > minPR) { pixelRatio = Math.max(minPR, pixelRatio - 0.25); drops++; slowN = 0; }
+  else if (fastN >= 5 && drops < 2 && pixelRatio < maxPR) { pixelRatio = Math.min(maxPR, pixelRatio + 0.25); fastN = 0; }
   else return;
   renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight);
-  sun.shadow.mapSize.setScalar(pixelRatio < 1 || MOBILE ? 1024 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+  const sm = pixelRatio < 1 || MOBILE ? 1024 : 2048;
+  if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.setScalar(sm); sun.shadow.map?.dispose(); sun.shadow.map = null; }
 }
 
 // autopilot for recording gameplay: dodge what is ahead like a good player
@@ -1170,10 +1200,11 @@ function hudIcon() {
   r.render(s, c); $('bananaIcon').src = r.domElement.toDataURL(); r.dispose();
 }
 
-loadMany([...BASE, ...trackAssets('city')], $('bar').firstChild).then(() => {
+loadMany([...BASE, ...trackAssets('city')], $('bar').firstChild).then(async () => {
   buildEnvironment(); buildRob(); buildCops(); buildBridge(); buildBike(); buildDancer(); hudIcon(); buildPicker();
   applyTrack('city');
   showMenu();
+  await warmUp();
   $('loading').classList.add('hidden');
   if (CAPTURE) { window.__ready = true; $('start').classList.add('hidden'); $('langBox').classList.add('hidden'); $('albumBtn').classList.add('hidden'); return; }
   loop();

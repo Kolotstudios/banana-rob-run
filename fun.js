@@ -61,9 +61,12 @@ const cv = $('confetti'), cx = cv.getContext('2d');
 const bits = [];
 const COLORS = ['#FFD21F', '#ff5ea8', '#38d7ff', '#7cff6b', '#ff8a1f', '#ffffff', '#b06bff'];
 let running = false;
+const PHONE = matchMedia('(pointer: coarse)').matches;
+const CDPR = Math.min(devicePixelRatio, PHONE ? 1.5 : 2);   // a full-res 3x overlay on top of WebGL is costly on phones
 export function confetti(n = 120, ox = 0.5, oy = 0.35) {
   const W = innerWidth, H = innerHeight;
-  cv.width = W * devicePixelRatio; cv.height = H * devicePixelRatio;
+  if (PHONE) n = Math.round(n * 0.55);
+  if (cv.width !== Math.round(W * CDPR) || cv.height !== Math.round(H * CDPR)) { cv.width = Math.round(W * CDPR); cv.height = Math.round(H * CDPR); }
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 9;
     bits.push({ x: W * ox, y: H * oy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6, r: Math.random() * 6,
@@ -72,7 +75,7 @@ export function confetti(n = 120, ox = 0.5, oy = 0.35) {
   if (!running) { running = true; requestAnimationFrame(tick); }
 }
 function tick() {
-  const dpr = devicePixelRatio;
+  const dpr = CDPR;
   cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height);
   cx.setTransform(dpr, 0, 0, dpr, 0, 0);
   for (let i = bits.length - 1; i >= 0; i--) {
