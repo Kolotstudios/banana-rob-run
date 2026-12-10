@@ -313,6 +313,7 @@ export function initMeta() {
   $('hapticBtn').onclick = () => { hapticsOn = !hapticsOn; save('brr_haptics', hapticsOn); drawHaptic(); buzz('pick'); };
   drawHaptic(); drawWallet(); drawMission(); drawChallenge(); drawInstall();
   $('clipsBtn').classList.toggle('hidden', PORTAL);
+  if (PORTAL) { $('shareBtn')?.classList.add('hidden'); $('challengeBanner')?.remove(); }   // portals: no outside links or invites
 }
 function drawHaptic() { const b = $('hapticBtn'); b.textContent = hapticsOn ? '📳' : '📴'; b.title = T('haptics'); b.classList.toggle('hidden', !('vibrate' in navigator)); }
 export const anyModalOpen = () => ['shop', 'gift', 'clips', 'ios', 'lockBox', 'album'].some((id) => $(id) && !$(id).classList.contains('hidden'));

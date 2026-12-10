@@ -1,7 +1,7 @@
 // BANANA ROB RUN service worker: installable app + offline play.
 // Core files are precached; 3D assets, three.js (CDN) and fonts are cached the first time they load,
 // so every world you've already played works offline. Bump VERSION on each publish to refresh the core.
-const VERSION = 'brr-1796943912';
+const VERSION = 'brr-1796945213';
 const CORE = ['./', './index.html', './main.js', './meta.js', './fun.js', './lang.js', './ad_overlays.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/favicon-64.png', './assets/rob_card.jpg'];
 const ASSETS = 'brr-assets-v1';   // big files: kept across versions
