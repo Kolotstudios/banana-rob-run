@@ -8,6 +8,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { LANGS, T, lang, setLang } from './lang.js';
 import { unlock, addStat, buildAlbum, confetti, jingle, whoosh, engine } from './fun.js';
+import * as meta from './meta.js';
+const challenge = meta.challenge;   // ?c=<score>&w=<world> : a friend's score to beat
 
 // ------------------------------------------------------------------ config
 const LANE_W = 2.2, LANES = [-LANE_W, 0, LANE_W];
@@ -137,7 +139,7 @@ window.__dbg = { renderer, scene, get: () => ({ state, dist, speed, vel, level, 
   toBridge: () => { nextBridgeT = 0; },
   chase: () => { nextChase = 0; }, god: (v) => { window.__god = v; },
   bike: () => { nextBikeT = 0; nextBridgeT = Math.max(nextBridgeT, runT + 200); },
-  power: (k) => givePower(k), time: (s) => { runT = s; }, lite: () => LITE, enableLite: () => enableLite() };
+  power: (k) => givePower(k), time: (s) => { runT = s; }, over: () => state === 'run' && gameOver(), lite: () => LITE, enableLite: () => enableLite() };
 
 // ?capture : no realtime loop; scripts/ad capture drives the game frame by frame (see scripts/capture_server.py)
 const CAPTURE = new URLSearchParams(location.search).has('capture');
@@ -574,14 +576,111 @@ function spawnPower(lane, z) {
   powerUps.push({ obj, z, lane, kind });
 }
 const active = {};     // kind -> seconds left
-function givePower(kind) {
+let runPowers = 0, shield = 0;
+function givePower(kind, label) {
   const first = !active[kind];
   active[kind] = POWER[kind].t;
-  toast(T({ speed: 'pSpeed', magnet: 'pMagnet', gold: 'pGold' }[kind]));
+  toast(label || T({ speed: 'pSpeed', magnet: 'pMagnet', gold: 'pGold' }[kind]));
   whoosh(); jingle([660, 880, 1320], 0.07);
-  addStat('powers', kind);
+  if (!label) { addStat('powers', kind); runPowers++; mission('powers', runPowers); meta.buzz('power'); }
   if (first) drawPowers();
 }
+// daily mission progress; toast + confetti the moment it completes
+function mission(kind, v) { if (meta.missionReport(kind, v)) { setTimeout(() => { toast(T('missionDone', { n: meta.MISSION_REWARD })); confetti(120); jingle([523, 659, 784, 1047, 1319], 0.08); meta.buzz('win'); }, 600); } }
+
+// ------------------------------------------------------------------ shop cosmetics: magic trail, bike neon glow, Rob's sunglasses
+const TRAIL_N = 90;
+let trail = null, trailEmit = 0;
+function shapeTexture(shape) {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.shadowColor = '#fff'; g.shadowBlur = 8;
+  if (shape === 'star') { g.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 11 : 26, a = k * Math.PI / 5 - Math.PI / 2; g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); } g.fill(); }
+  else if (shape === 'heart') { g.beginPath(); g.moveTo(32, 52); g.bezierCurveTo(4, 32, 14, 8, 32, 22); g.bezierCurveTo(50, 8, 60, 32, 32, 52); g.fill(); }
+  else if (shape === 'ring') { g.lineWidth = 5; g.beginPath(); g.arc(32, 32, 20, 0, 7); g.stroke(); g.globalAlpha = 0.5; g.beginPath(); g.arc(25, 25, 5, 0, 7); g.fill(); }
+  else { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, '#fff'); gr.addColorStop(0.4, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function buildTrail(it) {
+  if (trail) { scene.remove(trail.pts); trail.pts.geometry.dispose(); trail.pts.material.map.dispose(); trail.pts.material.dispose(); trail = null; }
+  if (!it) return;
+  const pos = new Float32Array(TRAIL_N * 3).fill(-999), col = new Float32Array(TRAIL_N * 4);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  const mat = new THREE.PointsMaterial({ size: it.shape === 'dot' ? 0.55 : 0.42, map: shapeTexture(it.shape), vertexColors: true, transparent: true,
+    depthWrite: false, fog: false, toneMapped: false });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; scene.add(pts);
+  trail = { pts, pos, col, life: new Float32Array(TRAIL_N), vel: new Float32Array(TRAIL_N * 3), hue: new Float32Array(TRAIL_N), i: 0,
+    base: it.color === 'rainbow' ? null : new THREE.Color(it.color), rise: it.shape === 'ring' ? 1.6 : it.shape === 'dot' ? 1.1 : 0.4 };
+}
+const _tc = new THREE.Color();
+function updateTrail(dt, t, robZ) {
+  if (!trail) return;
+  const T_ = trail, on = state === 'run' && rob.visible;
+  if (on) {
+    trailEmit += dt * (vel > 20 ? 70 : 52);
+    while (trailEmit >= 1) {
+      trailEmit--; const i = T_.i; T_.i = (i + 1) % TRAIL_N;
+      T_.pos.set([x + rnd(-0.22, 0.22), y + (riding ? 0.55 : 0.45) + rnd(-0.15, 0.25), robZ + 0.35], i * 3);
+      T_.vel.set([rnd(-0.4, 0.4), T_.rise * rnd(0.5, 1.2), rnd(0.5, 1.6)], i * 3);
+      T_.life[i] = 1; T_.hue[i] = (t * 0.6 + i * 0.045) % 1;
+    }
+  }
+  for (let i = 0; i < TRAIL_N; i++) {
+    let l = T_.life[i];
+    if (l <= 0) continue;
+    l -= dt * 1.7; T_.life[i] = l;
+    if (l <= 0) { T_.pos[i * 3 + 1] = -999; T_.col[i * 4 + 3] = 0; continue; }
+    for (let k = 0; k < 3; k++) T_.pos[i * 3 + k] += T_.vel[i * 3 + k] * dt;
+    if (T_.base) _tc.copy(T_.base); else _tc.setHSL(T_.hue[i], 1, 0.55);
+    T_.col.set([_tc.r, _tc.g, _tc.b, Math.min(1, l * 1.8)], i * 4);
+  }
+  T_.pts.geometry.attributes.position.needsUpdate = true; T_.pts.geometry.attributes.color.needsUpdate = true;
+}
+let bikeGlow = null;
+function buildBikeGlow(it) {
+  if (bikeGlow) { rideG.remove(bikeGlow); bikeGlow = null; }
+  if (!it || !rideG) return;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 6, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  bikeGlow = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 3.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: it.color, transparent: true,
+    opacity: 0.9, depthWrite: false, fog: false, toneMapped: false }));
+  bikeGlow.rotation.x = -Math.PI / 2; bikeGlow.position.y = 0.04; bikeGlow.renderOrder = 2; rideG.add(bikeGlow);
+}
+// Rob's sunglasses (canon accessory from the character sheet): two dark rounded lenses + bridge, on the head bone
+let glasses = null;
+function buildGlasses() {
+  const g = new THREE.Group();
+  const lensShape = new THREE.Shape(); const w = 0.115, h = 0.075, r = 0.03;
+  lensShape.moveTo(-w / 2 + r, -h / 2); lensShape.lineTo(w / 2 - r, -h / 2); lensShape.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
+  lensShape.lineTo(w / 2, h / 2 - r); lensShape.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); lensShape.lineTo(-w / 2 + r, h / 2);
+  lensShape.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); lensShape.lineTo(-w / 2, -h / 2 + r); lensShape.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
+  const lensGeo = new THREE.ExtrudeGeometry(lensShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 2, curveSegments: 8 });
+  const lens = new THREE.MeshStandardMaterial({ color: '#0b0b0f', roughness: 0.08, metalness: 0.7, envMapIntensity: 1.6 });
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(lensGeo, lens); m.position.x = s * 0.072; m.rotation.y = s * 0.18; g.add(m); }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.012, 0.012), lens); bridge.position.set(0, 0.022, 0.006); g.add(bridge);
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+function attachGlasses() {
+  let head = null; rob.traverse((o) => { if (o.isBone && o.name === 'Head') head = o; });
+  if (!head) return;
+  glasses = buildGlasses();
+  head.add(glasses);
+  rob.updateMatrixWorld(true);
+  const ws = new THREE.Vector3(); head.getWorldScale(ws);
+  glasses.scale.setScalar(GLASSES.scale / ws.x);
+  glasses.position.set(0, GLASSES.y / ws.y, GLASSES.z / ws.z);
+}
+const GLASSES = { scale: 1.0, y: 0.1, z: 0.2 };   // world-units offsets from the Head bone (tuned by eye)
+function applyCosmetics() {
+  const e = meta.equip();
+  buildTrail(e.trail);
+  buildBikeGlow(e.glow);
+  if (!glasses && rob) attachGlasses();
+  if (glasses) glasses.visible = e.rob === 'glasses';
+}
+meta.setOnEquip(() => applyCosmetics());
 function drawPowers() {
   $('powers').innerHTML = Object.keys(active).map((k) => `<div class="pw" style="--c:${POWER[k].c}">${POWER[k].icon}<i><u id="pw_${k}"></u></i></div>`).join('');
 }
@@ -666,26 +765,28 @@ function connectMusic() {
   try { const src = actx.createMediaElementSource(song); musicGain = actx.createGain(); src.connect(musicGain).connect(actx.destination); } catch (e) {}
 }
 
-function setLane(d) { if (state !== 'run') return; lane = Math.max(0, Math.min(2, lane + d)); }
+function setLane(d) { if (state !== 'run') return; const l = Math.max(0, Math.min(2, lane + d)); if (l !== lane) meta.tutEvent('lane'); lane = l; }
 function jump() {
   if (state === 'dance') { if (danceT >= DANCE_T) escapeBridge(); return; }
   if (state !== 'run') return;
-  if (!inAir) { vy = JUMP_V; inAir = true; flipped = false; sliding = 0; if (!riding) play('Jump', { once: true, dur: 0.75 }); }
+  if (!inAir) { vy = JUMP_V; inAir = true; flipped = false; sliding = 0; if (!riding) play('Jump', { once: true, dur: 0.75 }); meta.tutEvent('jump'); }
   else if (!flipped) {
     flipped = true; vy = Math.max(vy, JUMP_V * 0.75);
     if (riding) flipRot = 0.001; else play('Backflip', { once: true, fade: 0.08, dur: 0.95 });
-    toast(T('flip')); addBonus(50);
+    toast(T('flip')); addBonus(50); meta.buzz('tap');
     if (++flips >= 10) unlock('flip10');
+    mission('flips', flips);
   }
 }
 function slide() {
   if (state !== 'run') return;
   if (inAir) { vy = Math.min(vy, -18); return; }
   sliding = 0.8; if (!riding) play('Slide', { once: true, fade: 0.08, dur: 0.8 });
+  meta.tutEvent('slide');
 }
 const addBonus = (n) => { bonus += n * (active.gold ? 2 : 1); };
 addEventListener('keydown', (e) => {
-  if (!$('album').classList.contains('hidden')) { if (e.key === 'Escape' || e.key === 'Enter') $('album').classList.add('hidden'); return; }
+  if (meta.anyModalOpen()) { if (e.key === 'Escape' || e.key === 'Enter') document.querySelectorAll('#album, .modal').forEach((m) => m.classList.add('hidden')); return; }
   if (['ArrowLeft', 'a', 'A'].includes(e.key)) setLane(-1);
   else if (['ArrowRight', 'd', 'D'].includes(e.key)) setLane(1);
   else if (['ArrowUp', 'w', 'W', ' '].includes(e.key)) { e.preventDefault(); jump(); }
@@ -705,13 +806,30 @@ $('play').onclick = start; $('again').onclick = start;
 $('menu').onclick = () => showMenu();
 $('albumBtn').onclick = () => { buildAlbum(); $('album').classList.remove('hidden'); };
 $('albumClose').onclick = () => $('album').classList.add('hidden');
-for (const ev of ['touchstart', 'touchend', 'keydown']) { $('album').addEventListener(ev, (e) => e.stopPropagation()); $('albumBtn').addEventListener(ev, (e) => e.stopPropagation()); }
+for (const ev of ['touchstart', 'touchend', 'keydown']) { $('album').addEventListener(ev, (e) => e.stopPropagation()); $('corner').addEventListener(ev, (e) => e.stopPropagation()); }
+$('shopBtn').onclick = () => meta.openShop();
+$('clipsBtn').onclick = () => meta.openClips();
+$('installBtn').onclick = () => meta.install();
+$('shareBtn').onclick = async () => {
+  const b = $('shareBtn'); if (b.disabled) return; b.disabled = true;
+  try { await meta.shareChallenge(snapshot(), lastScore, trackId); } finally { b.disabled = false; }
+};
+for (const ev of ['touchstart', 'touchend']) $('over').addEventListener(ev, (e) => { if (e.target.closest('button')) e.stopPropagation(); });
+meta.initMeta();
+// the current 3D frame as a 2D canvas (must be read right after rendering: no preserveDrawingBuffer)
+function snapshot() {
+  renderer.render(scene, camera);
+  const c = document.createElement('canvas'), src = renderer.domElement; c.width = src.width; c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0); return c;
+}
+let lastScore = 0;
 // language switcher (top corner on the menu / game-over screens)
 for (const [code, label] of LANGS) $('lang').add(new Option(label, code));
 $('lang').value = lang; setLang(lang);
 $('lang').onchange = (e) => {
   setLang(e.target.value);
   if (track) $('trackName').textContent = T('t_' + trackId);
+  meta.drawMission(); meta.drawChallenge();
   if (state === 'start') refreshPicker();
   else if (state === 'over') $('overStats').innerHTML = T('stats', { nb, score: Math.floor(dist) + nb * 10 + bonus, track: T('t_' + trackId), best: store.get(bestKey()) });
 };
@@ -729,14 +847,29 @@ function buildPicker() {
   for (const id of TRACK_ORDER) {
     const t = TRACKS[id], b = document.createElement('button');
     b.className = 'track'; b.dataset.id = id;
-    b.innerHTML = `<img src="assets/thumb_${id}.jpg" alt=""><span data-i18n="t_${id}">${T('t_' + id)}</span><small id="best_${id}"></small>`;
-    b.onclick = () => selectTrack(id);
+    b.innerHTML = `<img src="assets/thumb_${id}.jpg" alt=""><span data-i18n="t_${id}">${T('t_' + id)}</span><small id="best_${id}"></small><div class="lock hidden" id="lock_${id}"></div>`;
+    b.onclick = () => (meta.isOpen(id) ? selectTrack(id) : showLock(id));
     box.appendChild(b);
   }
 }
 function refreshPicker() {
   document.querySelectorAll('.track').forEach((b) => b.classList.toggle('on', b.dataset.id === trackId));
-  for (const id of TRACK_ORDER) { const v = store.get('brr_best_' + id); $('best_' + id).textContent = v ? T('best', { v }) : ''; }
+  for (const id of TRACK_ORDER) {
+    const v = store.get('brr_best_' + id), open = meta.isOpen(id), u = meta.UNLOCK[id];
+    $('best_' + id).textContent = v && open ? T('best', { v }) : '';
+    document.querySelector(`.track[data-id="${id}"]`).classList.toggle('locked', !open);
+    const l = $('lock_' + id); l.classList.toggle('hidden', open);
+    if (!open) l.innerHTML = `<b>🔒</b>${u.score.toLocaleString('en-US')}`;
+  }
+}
+function showLock(id) {
+  const u = meta.UNLOCK[id];
+  $('lockTitle').textContent = T('lockTitle', { track: T('t_' + id) });
+  $('lockBody').innerHTML = T('lockNeed', { score: u.score.toLocaleString('en-US'), from: T('t_' + u.from), best: store.get('brr_best_' + u.from).toLocaleString('en-US') })
+    + `<div style="margin-top:8px">${T('lockOr')}</div>`;
+  const b = $('lockBuy'); b.textContent = T('lockBuy', { price: u.price }); b.disabled = meta.wallet.n < u.price; b.style.opacity = b.disabled ? 0.5 : 1;
+  b.onclick = () => { if (meta.buyWorld(id)) { $('lockBox').classList.add('hidden'); refreshPicker(); selectTrack(id); } };
+  $('lockBox').classList.remove('hidden'); meta.buzz('tap');
 }
 async function selectTrack(id) {
   if (id === trackId && decor) return;
@@ -777,7 +910,8 @@ function resetRun() {
   nextSpawn = -60; segments.forEach((g, k) => placeSegment(g, k - 2));
   bridgeOn = false; bridgeDone = false; nextBridge = 1e9; nextBridgeT = BRIDGE_AFTER; if (bridge) bridge.visible = false;
   runT = 0; chaseT = 0; nextChase = rnd(14, 22);
-  vel = START_SPEED; level = 0; flips = 0; nextPowerT = 8;
+  vel = START_SPEED; level = 0; flips = 0; nextPowerT = 8; runPowers = 0; shield = 0;
+  if (challenge) challenge.beaten = false;
   for (const k in active) delete active[k]; drawPowers(); $('hud').classList.remove('turbo'); $('level').textContent = '';
   if (riding) dismount(false);
   if (bikeItem) { world.remove(bikeItem.obj); bikeItem = null; }
@@ -810,7 +944,7 @@ function escapeBridge() {
   play('Backflip', { once: true, fade: 0.06, dur: 1.05 });
   $('count').className = ''; toast(T('bridgeEscaped')); addBonus(200); siren(0.6);
   cops.forEach((c) => { c.userData.mode = 'fallen'; copPlay(c, 'Fall', true); });
-  confetti(140); unlock('bridge');
+  confetti(140); unlock('bridge'); meta.buzz('win'); mission('bridge', 1);
 }
 
 // --- motorbike: get on, ride (faster, crash = just fall off), pick up the dancer, get off
@@ -820,7 +954,7 @@ function mount() {
   rideG.visible = true; rideG.add(rob); rob.position.set(0, SEAT.y - robSk.hipY + 0.1, SEAT.z); rob.rotation.set(0, 0, 0);
   robMixer.stopAllAction(); robAction = null; applyPose(robSk, POSE_RIDE);
   toast(T('bikeGet')); jingle([392, 523, 659, 784], 0.07, 'square', 0.06); confetti(70);
-  unlock('bike'); addBonus(100);
+  unlock('bike'); addBonus(100); meta.buzz('bike'); mission('bike', 1);
   nextDancerT = runT + 3.5;
 }
 // crash = true: the bike tumbles away and Rob lands running (a short blink of safety)
@@ -858,13 +992,22 @@ function siren(len = 1.4) {
   } catch (e) {}
 }
 function start() {
+  if (!meta.isOpen(trackId)) { showLock(trackId); return; }
   resetRun(); state = 'run';
   $('start').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.remove('hidden'); $('audio').classList.remove('hidden');
-  $('langBox').classList.add('hidden'); $('albumBtn').classList.add('hidden');
+  $('langBox').classList.add('hidden'); $('corner').classList.add('hidden');
+  document.querySelectorAll('#album, .modal').forEach((m) => m.classList.add('hidden'));
   play('Run', { fade: 0.25 });
   cops.forEach((c) => copPlay(c, 'Run'));
   toast(T('t_' + trackId));
   addStat('worlds', trackId);
+  meta.tutStart();
+  if (!CAPTURE) {   // boosts bought in the shop: one of each is used now
+    const bs = meta.takeBoosts();
+    if (bs.includes('b_magnet')) setTimeout(() => state === 'run' && givePower('magnet', T('boostMagnet')), 1300);
+    if (bs.includes('b_turbo')) setTimeout(() => state === 'run' && givePower('speed', T('boostTurbo')), bs.includes('b_magnet') ? 2600 : 1300);
+    if (bs.includes('b_shield')) { shield = 1; setTimeout(() => state === 'run' && toast(T('boostShield')), 3800); }
+  }
   try { actx = actx || new AudioContext(); actx.resume(); } catch (e) {}   // unlock sound inside the click
   connectMusic(); musicDuck = 1; applyMusic();
   song.currentTime = 0; song.play().catch(() => {});
@@ -872,8 +1015,8 @@ function start() {
 function showMenu() {
   state = 'start'; resetRun(); play('Wave', { fade: 0.2 });
   $('over').classList.add('hidden'); $('hud').classList.add('hidden'); $('start').classList.remove('hidden');
-  $('langBox').classList.remove('hidden'); $('albumBtn').classList.remove('hidden');
-  refreshPicker();
+  $('langBox').classList.remove('hidden'); $('corner').classList.toggle('hidden', CAPTURE);
+  refreshPicker(); meta.drawMission(); meta.drawChallenge(); meta.drawWallet();
 }
 function gameOver() {
   state = 'over'; overT = 0;
@@ -885,7 +1028,15 @@ function gameOver() {
   store.set(bestKey(), best);
   addStat('bananas', nb); unlock('first');
   if (score > prev && prev > 0) setTimeout(() => confetti(160), 1500);
-  $('albumBtn').classList.remove('hidden');
+  lastScore = score; meta.tutStop(); meta.buzz('crash');
+  if (!CAPTURE) {
+    meta.wallet.add(nb);
+    mission('score', score); mission('bananas', nb); mission('level', level + 1);
+    const opened = meta.checkUnlocks();
+    if (opened.length) setTimeout(() => { toast(T('worldOpen', { track: T('t_' + opened[0]) })); confetti(160); jingle([392, 523, 659, 784, 1047], 0.08); meta.buzz('win'); }, 1700);
+  }
+  $('runReward').textContent = nb ? T('runReward', { nb }) : '';
+  $('corner').classList.toggle('hidden', CAPTURE);
   $('overStats').innerHTML = T('stats', { nb, score, track: T('t_' + trackId), best });
   $('langBox').classList.remove('hidden');
   setTimeout(() => { if (state === 'over') $('over').classList.remove('hidden'); }, 1400);
@@ -900,6 +1051,7 @@ let copAcc = 0, copTick = 0;
 function update(dt) {
   simT += dt; const t = simT;
   robMixer.update(dt);
+  if (state === 'run') meta.tutTick(dt);
   copAcc += dt;
   if (!LITE || (++copTick & 1) === 0) { cops.forEach((c) => c.userData.mixer.update(copAcc)); copAcc = 0; }
 
@@ -991,7 +1143,7 @@ function update(dt) {
       if (riding && lane === dancerLane && passed(dancerZ, 1.4)) {
         dancerState = 'ride'; dancer.userData.glow.visible = false;
         rideG.add(dancer); dancer.position.set(0, SEAT.y - dancerSk.hipY + 0.14, SEAT.z + 0.42); dancer.rotation.set(0, Math.PI, 0);
-        toast(T('dancerUp')); addBonus(500); confetti(150); jingle([784, 988, 1175, 1568], 0.08); unlock('dancer');
+        toast(T('dancerUp')); addBonus(500); confetti(150); jingle([784, 988, 1175, 1568], 0.08); unlock('dancer'); meta.buzz('win'); mission('dancer', 1);
       } else if (dancerZ - robZ > 2) { dancerState = 'bye'; dancer.userData.glow.visible = false; }
     }
     if (dancerState === 'ride') applyPose(dancerSk, { ...POSE_PASSENGER, RightForeArm: [0, 0, -0.6 + Math.sin(t * 9) * 0.55] });
@@ -1073,7 +1225,11 @@ function update(dt) {
         else if (it.type === 'slide') hit = sliding <= 0 && !(y > 2.1);
         else hit = Math.abs(LANES[it.lane] - x) < 1.3 && y < 2.3;
         if (hit && !window.__god) {
-          if (active.speed) { it.fly = { vx: (x <= it.obj.position.x ? 1 : -1) * rnd(5, 9), vy: rnd(9, 13) }; addBonus(20); whoosh(false); continue; }
+          const fling = () => { it.fly = { vx: (x <= it.obj.position.x ? 1 : -1) * rnd(5, 9), vy: rnd(9, 13) }; };
+          if (active.speed) { fling(); addBonus(20); whoosh(false); continue; }
+          // first-run tutorial: obstacles bounce off (kids learn without losing); shop shield: one free hit
+          if (meta.tutorialActive() && !riding) { fling(); whoosh(false); meta.buzz('pick'); continue; }
+          if (shield > 0 && !riding && invT <= 0) { shield = 0; fling(); invT = 1.5; toast(T('shieldSaved')); whoosh(false); meta.buzz('crash'); continue; }
           if (invT > 0) { /* still blinking after a fall */ }
           else if (riding) dismount(true);
           else { gameOver(); break; }
@@ -1091,9 +1247,14 @@ function update(dt) {
       placeSegment(g, Math.max(...segments.map((s) => s.userData.index)) + 1);
     }
     $('bcount').textContent = nb;
-    $('scount').textContent = Math.floor(dist) + nb * 10 + bonus;
+    const sc = Math.floor(dist) + nb * 10 + bonus;
+    $('scount').textContent = sc;
+    if (challenge && !challenge.beaten && trackId === challenge.world && sc > challenge.score) {
+      challenge.beaten = true; toast(T('chBeaten')); confetti(160); jingle([523, 659, 784, 1047, 1319, 1568], 0.08); meta.buzz('win');
+    }
   }
 
+  updateTrail(dt, t, robZ);
   // camera
   if (state === 'run') {
     const back = riding ? 6.3 : 5.6;
@@ -1219,11 +1380,17 @@ function hudIcon() {
 
 loadMany([...BASE, ...trackAssets('city')], $('bar').firstChild).then(async () => {
   buildEnvironment(); buildRob(); buildCops(); buildBridge(); buildBike(); buildDancer(); hudIcon(); buildPicker();
+  applyCosmetics();
+  $('walletIcon').src = $('bananaIcon').src;
   applyTrack('city');
   showMenu();
   await warmUp();
+  if (!CAPTURE) {
+    if (challenge && challenge.world !== 'city') selectTrack(challenge.world);
+    setTimeout(() => meta.dailyGift(), 700);
+  }
   $('loading').classList.add('hidden');
-  if (CAPTURE) { window.__ready = true; $('start').classList.add('hidden'); $('langBox').classList.add('hidden'); $('albumBtn').classList.add('hidden'); return; }
+  if (CAPTURE) { window.__ready = true; $('start').classList.add('hidden'); $('langBox').classList.add('hidden'); $('corner').classList.add('hidden'); return; }
   loop();
   loadMany(trackAssets('underwater')).catch(() => {});
 }).catch((e) => { $('loading').firstChild.textContent = T('loadErr') + e; console.error(e); });

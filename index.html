@@ -4,6 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>BANANA ROB RUN</title>
+<meta name="description" content="BANANA ROB RUN – משחק ריצה חינמי של בננה רוב: רוצים, קופצים, רוכבים על האופנוע ובורחים מהשוטרים בארבעה עולמות בננה.">
+<meta name="theme-color" content="#FFB800">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Banana Rob">
+<meta property="og:title" content="BANANA ROB RUN 🍌">
+<meta property="og:description" content="רוצים, קופצים ובורחים מהשוטרים עם בננה רוב! משחק חינמי בדפדפן.">
+<meta property="og:image" content="https://kolotstudios.github.io/banana-rob-run/assets/og.jpg">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;800;900&display=swap" rel="stylesheet">
 <style>
@@ -101,11 +114,94 @@
   #stickerPop span { font-weight:900; font-size:22px; color:#5a2a00; text-align:center; }
   @keyframes sticker { 0% { opacity:0; transform:translate(-50%,0) scale(.4) rotate(-12deg); } 12% { opacity:1; transform:translate(-50%,0) scale(1.1) rotate(4deg); }
         20% { transform:translate(-50%,0) scale(1) rotate(0); } 85% { opacity:1; transform:translate(-50%,0) scale(1); } 100% { opacity:0; transform:translate(-50%,-40px) scale(.9); } }
-  #albumBtn { position:fixed; top:14px; right:14px; z-index:6; font-size:20px; padding:8px 18px; }
-  #album { position:fixed; inset:0; z-index:11; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.6); pointer-events:auto; }
-  #album > div { width:min(94vw,720px); max-height:90vh; overflow:auto; padding:18px; border-radius:28px; text-align:center;
-        background:linear-gradient(#fff6c9,#ffd75a); border:5px solid #fff; box-shadow:0 12px 0 #c98400; }
-  #album h2 { margin:0 0 4px; color:#7a3e00; font-size:34px; font-weight:900; }
+  /* top-right corner on menu / game over: banana wallet + buttons */
+  #corner { position:fixed; top:14px; right:14px; z-index:6; display:flex; flex-direction:column; align-items:flex-end; gap:8px; pointer-events:auto; direction:ltr; }
+  #start h1 { white-space:nowrap; }
+  @media (pointer:coarse) { #start .hint { display:none; } }
+  #privLink { position:fixed; left:10px; bottom:8px; font-size:12px; font-weight:700; color:rgba(60,30,0,.75); background:rgba(255,236,170,.75);
+              padding:3px 10px; border-radius:12px; text-decoration:none; pointer-events:auto; direction:ltr; z-index:5; }
+  #corner .row { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; max-width:min(440px,60vw); direction:ltr; }
+  #start h1 { top:max(6vh,112px); }
+  @media (max-aspect-ratio:4/5) { #start h1 { top:max(22vh,195px); left:0; right:0; text-align:center; font-size:min(9.5vw,96px); } #corner .row { max-width:200px; }
+    #tracks { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:min(92vw,420px); } .track { width:100%; } .track span { font-size:16px; } .track.on { transform:scale(1.04); } }
+  #walletPill { position:static; font-size:26px; padding:4px 16px 4px 10px; direction:ltr; }
+  #walletPill.shake { animation:shake .4s; }
+  @keyframes shake { 25% { transform:translateX(-8px); } 50% { transform:translateX(8px); } 75% { transform:translateX(-4px); } }
+  .ibtn { pointer-events:auto; cursor:pointer; border:none; border-radius:50%; width:52px; height:52px; font-size:26px; padding:0;
+          background:linear-gradient(#fff,#ffe9a8); box-shadow:0 5px 0 #b86b00, 0 8px 16px rgba(0,0,0,.35); position:relative; }
+  .ibtn:active { transform:translateY(3px); box-shadow:0 2px 0 #b86b00; }
+  .ibtn.wide { width:auto; border-radius:30px; padding:0 16px; font-size:19px; font-weight:900; font-family:inherit; color:#5a2a00; }
+  .ibtn.dot::after { content:''; position:absolute; top:2px; right:2px; width:13px; height:13px; border-radius:50%; background:#ff3b3b; border:2px solid #fff; }
+  #album, .modal { position:fixed; inset:0; z-index:11; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.6); pointer-events:auto; }
+  #album > div, .modal > div { width:min(94vw,720px); max-height:90vh; overflow:auto; padding:18px; border-radius:28px; text-align:center;
+        background:linear-gradient(#fff6c9,#ffd75a); border:5px solid #fff; box-shadow:0 12px 0 #c98400; color:#5a2a00; font-weight:800; }
+  #album h2, .modal h2 { margin:0 0 4px; color:#7a3e00; font-size:34px; font-weight:900; }
+  .modal .sub { margin-bottom:10px; }
+  /* shop */
+  #shopGrid h3 { margin:10px 0 6px; font-size:20px; color:#7a3e00; text-align:start; }
+  .shopRow { display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:10px; }
+  .shopItem { position:relative; cursor:pointer; font-family:inherit; border:3px solid rgba(122,62,0,.25); border-radius:20px; padding:8px 4px 6px;
+              background:rgba(255,255,255,.7); display:flex; flex-direction:column; align-items:center; gap:2px; color:#5a2a00; }
+  .shopItem b { font-size:40px; line-height:1.15; filter:drop-shadow(0 0 8px var(--c)); }
+  .shopItem span { font-size:14px; font-weight:800; line-height:1.15; }
+  .shopItem em { font-style:normal; font-size:15px; font-weight:900; margin-top:3px; padding:2px 10px; border-radius:14px; background:#ffd21f; }
+  .shopItem i { position:absolute; top:4px; left:6px; font-style:normal; font-size:13px; font-weight:900; background:#c0392b; color:#fff; border-radius:10px; padding:0 6px; }
+  .shopItem.own em { background:#e9f7ff; }
+  .shopItem.on { border-color:#ffb800; background:#fff; box-shadow:0 0 0 3px rgba(255,184,0,.5); }
+  .shopItem.on em { background:#5cd65c; color:#fff; }
+  .walletLine { font-size:24px; font-weight:900; direction:ltr; margin:2px 0 6px; }
+  /* daily mission strip on the menu */
+  #mission { pointer-events:auto; display:flex; align-items:center; gap:10px; width:min(92vw,520px); padding:7px 14px; border-radius:22px;
+             background:rgba(40,20,0,.55); border:3px solid var(--yellow); color:#fff; text-align:start; }
+  #mission > b { font-size:30px; }
+  #mission div { flex:1; min-width:0; }
+  #mission small { display:block; font-size:13px; color:var(--yellow); font-weight:800; }
+  #mission span { display:block; font-size:17px; font-weight:800; line-height:1.15; }
+  #mission i { display:block; height:7px; margin-top:4px; border-radius:5px; background:rgba(255,255,255,.25); overflow:hidden; }
+  #mission i u { display:block; height:100%; background:var(--yellow); }
+  #mission em { font-style:normal; font-size:14px; font-weight:900; text-align:center; direction:ltr; line-height:1.2; }
+  #mission.done { border-color:#5cd65c; }
+  #streak { color:#ffb36b; font-weight:900; font-size:16px; text-shadow:0 2px 3px #000; }
+  #streak:empty { display:none; }
+  #challengeBanner { pointer-events:auto; padding:8px 18px; border-radius:20px; background:linear-gradient(#ff7a7a,#e0302f); color:#fff;
+                     font-weight:900; font-size:19px; text-align:center; border:3px solid #fff; box-shadow:0 6px 0 #8a1c1c; max-width:92vw; }
+  .track.locked img { filter:grayscale(.85) brightness(.7); }
+  .track .lock { position:absolute; inset:0 0 auto 0; display:flex; flex-direction:column; align-items:center; gap:1px; padding-top:5%;
+                 color:#fff; font-size:min(3vw,15px); font-weight:900; text-shadow:0 2px 3px #000; direction:ltr; }
+  .track .lock b { font-size:min(6vw,32px); line-height:1; }
+  #runReward { color:var(--yellow); font-size:22px; font-weight:900; text-shadow:0 2px 4px #000; text-align:center; direction:rtl; }
+  #runReward:empty { display:none; }
+  .btn.share { background:linear-gradient(#7dff8a,#25c93a); color:#0b4a12; box-shadow:0 8px 0 #157a22, 0 14px 30px rgba(0,0,0,.4); font-size:30px; padding:14px 40px; }
+  /* daily gift */
+  .giftBig { font-size:52px; font-weight:900; color:#c0392b; direction:ltr; }
+  .giftDots { display:flex; justify-content:center; gap:6px; margin:10px 0; direction:ltr; }
+  .giftDots span { width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; background:rgba(122,62,0,.15); font-size:18px; }
+  .giftDots span.on { background:#fff; box-shadow:0 3px 0 #e0a000; }
+  .giftHint { font-size:15px; opacity:.85; margin-bottom:10px; }
+  /* clips */
+  #clipsGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; margin:8px 0 14px; }
+  .clip { display:block; text-decoration:none; color:#5a2a00; border-radius:18px; background:#fff; padding:6px 6px 8px; box-shadow:0 5px 0 #e0a000; }
+  .clip .thumb { aspect-ratio:16/9; border-radius:12px; background-size:cover; background-position:center; display:flex; align-items:center; justify-content:center; }
+  .clip .thumb b { font-size:34px; color:#fff; text-shadow:0 2px 8px #000; }
+  .clip span { display:block; font-weight:900; font-size:15px; margin-top:5px; }
+  .clip small { display:block; font-size:12px; opacity:.8; }
+  .clip.locked .thumb { filter:grayscale(1) brightness(.6); }
+  /* first-run tutorial */
+  #tut { position:fixed; left:0; right:0; top:30%; z-index:7; display:none; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  #tut.on { display:flex; }
+  #tut .tutText { padding:10px 22px; border-radius:24px; background:rgba(40,20,0,.65); border:3px solid var(--yellow); color:#fff; font-size:26px; font-weight:900; text-align:center; max-width:90vw; }
+  #tut .tutHand { font-size:64px; filter:drop-shadow(0 4px 6px rgba(0,0,0,.5)); }
+  #tut.lane .tutHand { animation:tutLane 1.1s ease-in-out infinite; }
+  #tut.jump .tutHand { animation:tutUp 1.1s ease-in-out infinite; }
+  #tut.slide .tutHand { animation:tutDown 1.1s ease-in-out infinite; }
+  #tut.done .tutText { background:rgba(30,120,40,.75); border-color:#7dff8a; }
+  @keyframes tutLane { 0%,100% { transform:translateX(-70px); } 50% { transform:translateX(70px); } }
+  @keyframes tutUp { 0% { transform:translateY(40px); opacity:0; } 30% { opacity:1; } 100% { transform:translateY(-50px); opacity:0; } }
+  @keyframes tutDown { 0% { transform:translateY(-40px); opacity:0; } 30% { opacity:1; } 100% { transform:translateY(50px); opacity:0; } }
+  @media (max-height:520px) { #start h1 { top:6px; font-size:min(7vw,52px); } #start .hint { display:none; } #corner .row { max-width:none; }
+    #corner { top:6px; right:6px; gap:5px; } .ibtn { width:40px; height:40px; font-size:20px; } #walletPill { font-size:19px; }
+    #mission { padding:3px 10px; } #mission > b { font-size:22px; } #mission span { font-size:14px; } #challengeBanner { font-size:15px; padding:4px 12px; }
+    #tut { top:22%; } #tut .tutHand { font-size:44px; } #tut .tutText { font-size:19px; } }
   #albumCount { color:#7a3e00; font-weight:800; margin-bottom:12px; }
   #albumGrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:12px; margin-bottom:14px; }
   .sticker { padding:10px 6px; border-radius:20px; background:rgba(255,255,255,.55); border:3px dashed rgba(122,62,0,.35); filter:grayscale(1); opacity:.6; }
@@ -113,7 +209,7 @@
   .sticker:nth-child(even).got { transform:rotate(2deg); }
   .sticker b { display:block; font-size:50px; }
   .sticker span { display:block; font-size:14px; font-weight:800; color:#5a2a00; line-height:1.2; }
-  @media (max-height:520px) { #albumBtn { top:6px; right:6px; font-size:15px; padding:5px 12px; } #powers { top:70px; } .pw { font-size:20px; } .pw i { width:46px; }
+  @media (max-height:520px) { #powers { top:70px; } .pw { font-size:20px; } .pw i { width:46px; }
     #stickerPop { top:22%; padding:6px 18px 8px; border-width:3px; } #stickerPop b { font-size:40px; } #stickerPop em, #stickerPop span { font-size:15px; } }
 </style>
 <script type="importmap">
@@ -134,24 +230,64 @@
 </div>
 <canvas id="confetti"></canvas>
 <div id="stickerPop"><em></em><b></b><span></span></div>
-<button class="btn small hidden" id="albumBtn">📒 <span data-i18n="album">אלבום מדבקות</span></button>
+<div id="corner" class="hidden">
+  <div id="walletPill" class="pill" data-i18n-title="wallet" title="הבננות שלך"><img id="walletIcon" alt="" style="width:30px;height:30px"><span id="walletN">0</span></div>
+  <div class="row">
+    <button class="ibtn wide" id="shopBtn">🛒 <span data-i18n="shop">חנות</span></button>
+    <button class="ibtn" id="albumBtn" data-i18n-title="album" title="אלבום מדבקות">📒</button>
+    <button class="ibtn" id="clipsBtn" data-i18n-title="clips" title="הקליפים של רוב">🎬</button>
+    <button class="ibtn" id="hapticBtn">📳</button>
+    <button class="ibtn hidden" id="installBtn" data-i18n-title="install" title="התקן">📲</button>
+  </div>
+</div>
 <div id="album" class="hidden"><div>
   <h2 data-i18n="album">אלבום מדבקות</h2><div id="albumCount"></div>
   <div id="albumGrid"></div>
   <button class="btn small" id="albumClose" data-i18n="close">סגור</button>
 </div></div>
+<div id="shop" class="modal hidden"><div>
+  <h2>🛒 <span data-i18n="shop">חנות</span></h2>
+  <div class="walletLine">🍌 <span id="shopWallet"></span></div>
+  <div class="sub" data-i18n="shopSub"></div>
+  <div id="shopGrid"></div>
+  <button class="btn small close" data-i18n="close" style="margin-top:14px">סגור</button>
+</div></div>
+<div id="gift" class="modal hidden"><div>
+  <h2 data-i18n="giftTitle">פרס יומי!</h2><div id="giftBody"></div>
+  <button class="btn small close" data-i18n="yay">יש!</button>
+</div></div>
+<div id="clips" class="modal hidden"><div>
+  <h2>🎬 <span data-i18n="clips">הקליפים של רוב</span></h2><div class="sub" data-i18n="clipsSub"></div>
+  <div id="clipsGrid"></div>
+  <button class="btn small close" data-i18n="close">סגור</button>
+</div></div>
+<div id="ios" class="modal hidden"><div>
+  <h2>📲 <span data-i18n="install">התקן</span></h2><div id="iosBody" style="font-size:20px;line-height:1.6;margin:8px 0 14px"></div>
+  <button class="btn small close" data-i18n="close">סגור</button>
+</div></div>
+<div id="lockBox" class="modal hidden"><div>
+  <h2 id="lockTitle"></h2><div id="lockBody" style="font-size:20px;line-height:1.5;margin:6px 0 14px"></div>
+  <button class="btn small" id="lockBuy" style="margin:0 6px 10px"></button>
+  <button class="btn small close" data-i18n="close">סגור</button>
+</div></div>
+<div id="tut"></div>
 
 <div id="start" class="screen hidden">
   <h1>BANANA <span>ROB</span> RUN</h1>
+  <div id="challengeBanner" class="hidden"></div>
+  <div id="mission"></div><div id="streak"></div>
   <div class="pick" data-i18n="pick">בחר עולם:</div>
   <div id="tracks"></div>
   <button class="btn" id="play"><span data-i18n="play">שחק!</span> <small id="trackName"></small></button>
   <div class="hint" data-i18n="hint"></div>
+  <a id="privLink" href="privacy.html" target="_blank" rel="noopener" ontouchstart="event.stopPropagation()" ontouchend="event.stopPropagation()">🔒 Privacy · פרטיות</a>
 </div>
 
 <div id="over" class="screen hidden">
   <div class="big" data-i18n="caught">נתפסת! 🚔</div>
   <div class="stats" id="overStats"></div>
+  <div id="runReward"></div>
+  <button class="btn share" id="shareBtn">📲 <span data-i18n="challengeBtn">אתגר חבר</span></button>
   <button class="btn" id="again" data-i18n="again">עוד פעם!</button>
   <button class="btn small" id="menu" data-i18n="menu">החלף עולם</button>
 </div>
